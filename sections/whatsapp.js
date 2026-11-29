@@ -20,7 +20,8 @@ const dm = s => { const m = String(s || '').match(/(\d{4})-(\d{2})-(\d{2})(?:[ T
 
 let ROOT, DB = null, LOCAL = null, LIST = null, CUST = null, PHONE_IX = null;
 let ST = { tab: 'list', soc: false, sel: new Set(), q: '', shown: 40, busy: false, res: {},
-           open: { recent: false, hold: false, held: false, dis: false }, sentAt: null, sentT: 0 };   // open = أقسام «اتشالوا/اتبعتلهم…» تفضل مفتوحة بعد أي إعادة رسم
+           open: { recent: false, hold: false, held: false, dis: false }, sentAt: null, sentT: 0,
+           draft: {}, evCache: null, evAt: 0, inboxAll: false };   // open = أقسام «اتشالوا/اتبعتلهم…» تفضل مفتوحة بعد أي إعادة رسم
 
 /* ---------- الاسم في الرسالة (نفس قواعد wa_remind.first_name على السيرفر) ---------- */
 const TITLES = new Set(['ا', 'أ', 'د', 'م', 'ح', 'دكتور', 'دكتوره', 'دكتورة', 'مدام', 'استاذ', 'أستاذ', 'استاذة', 'أستاذة', 'الحاج', 'الحاجة', 'حاج', 'حاجة', 'سوشيال']);
@@ -192,6 +193,7 @@ function shell() {
     <div id="waKey"></div>
     <div class="wtabs">
       <button data-t="list">📋 قايمة النهارده</button>
+      <button data-t="inbox">💬 صندوق الردود<span id="waInboxN"></span></button>
       <button data-t="search">🔎 بحث بالاسم أو الرقم</button>
       <button data-t="events">📥 الردود واللي اتبعت</button>
     </div>
@@ -238,6 +240,7 @@ async function render(quiet) {                    // quiet = إعادة رسم �
   if (!quiet) body.innerHTML = '<p class="sub">جاري التحميل…</p>';
   try {
     if (ST.tab === 'list') await renderList(body);
+    else if (ST.tab === 'inbox') await renderInbox(body);
     else if (ST.tab === 'search') await renderSearch(body);
     else await renderEvents(body);
   } catch (e) { body.innerHTML = `<div class="banner bad">مقدرتش أحمّل: ${esc(e.code || e.message)}</div>`; }
@@ -439,7 +442,7 @@ async function renderEvents(body) {
   const KIND = { stop: '🛑 وقف التذكير', start: '🔔 رجّع التذكير', other: '💬 رد' };
   const ST_AR = { sent: '✓ اتبعت', delivered: '✓✓ وصلت', read: '👁️ اتقرت', failed: '⚠️ موصلتش' };
   const rows = events.filter(e => e.dir !== 'st');
-  const replies = rows.filter(e => e.dir === 'in').length, sent = rows.filter(e => e.dir === 'out' && !TEST_TO.has(e.to) && e.kind !== 'intro');   // تجارب د. يحيى على رقمه مش بتتحسب
+  const replies = rows.filter(e => e.dir === 'in').length, sent = rows.filter(e => e.dir === 'out' && !TEST_TO.has(e.to) && e.kind !== 'intro' && e.kind !== 'reply');   // تجارب د. يحيى على رقمه مش بتتحسب
   const read = sent.filter(e => st[e.id] && st[e.id].status === 'read').length;
   // اشترى بعد التذكير؟ فاتورة لنفس العميل من يوم الإرسال لحد ROI_DAYS يوم بعده (من crm/visits — بتتحدّث كل يوم الصبح)
   const day = cairoDay;
@@ -479,14 +482,107 @@ async function renderEvents(body) {
     دوسة «جهزوا طلبي» بتفتح واتساب 012 والأصناف مكتوبة في رسالة العميل — بتوصل الفريق هناك ومش بتظهر هنا. والردود الكتابية على الرقم ده بتتبلّغ لجروب الفرع كمان.</p>${roi}
     ${rows.map(e => e.dir === 'in'
       ? `<div class="ev"><div class="t">${tm(e.t)}</div><div><b>${KIND[e.kind] || '💬'}</b> من ${esc(who(e.from))}${e.text && e.kind === 'other' ? `<div class="sub">«${esc(e.text)}»</div>` : ''}</div></div>`
+      : e.kind === 'reply' ? `<div class="ev"><div class="t">${tm(e.t)}</div><div>↩️ رديت على ${esc(who(e.to))}<div class="sub">«${esc(e.text || '')}»</div></div></div>`
       : `<div class="ev"><div class="t">${tm(e.t)}</div><div>📤 تذكير لـ ${esc(who(e.to))} «${esc(e.name)}» — ${esc(ST_AR[st[e.id] && st[e.id].status] || '✓ اتبعت')}${st[e.id] && (st[e.id].err || st[e.id].ecode) ? ` (${esc(ECODE[st[e.id].ecode] || st[e.id].err)})` : ''}${bought[e.id || e.t] ? ` · <b style="color:#0B6E66">🛒 اشترى بـ ${N(bought[e.id || e.t])} ج</b>` : ''}</div></div>`).join('') || '<p class="sub">لسه مفيش حاجة.</p>'}`;
+}
+
+/* ---------- (30/11، طلبه) صندوق الردود: العملاء اللي كتبوا على الرقم الرسمي ولسه محدش رد عليهم ----------
+   مصدر الردود = سجل الـ Worker (/events، 30 يوم). «اتردّ عليه» = رديت من هنا (حدث kind=reply) أو داس «تم الرد» (crm/wa_done، الأدمن بيكتبه).
+   الرد الحر ممكن بس لو آخر رسالة من العميل أقل من 24 ساعة (قاعدة ميتا) — غير كده زرار «افتح على 012». */
+let DONE = null;
+async function loadDone() {
+  if (DONE) return DONE;
+  if (LOCAL) return (DONE = LOCAL.done || {});
+  const d = await getDoc(doc(DB, 'crm', 'wa_done'));
+  return (DONE = d.exists() ? JSON.parse(d.data().d) : {});
+}
+async function saveDone() {
+  const cut = Date.now() - 60 * 86400e3;
+  for (const k of Object.keys(DONE)) if (DONE[k] < cut) delete DONE[k];
+  if (!LOCAL) await setDoc(doc(DB, 'crm', 'wa_done'), { d: JSON.stringify(DONE) });
+}
+async function getEvents(force) {                  // كاش دقيقة — كل طلب events = list على KV (الحصة المجانية 1000 في اليوم)
+  if (!force && ST.evCache && Date.now() - ST.evAt < 60000) return ST.evCache;
+  const { events } = await api('/events?limit=300');
+  ST.evCache = events; ST.evAt = Date.now();
+  return events;
+}
+function buildThreads(events, done) {
+  const m = new Map();
+  for (const e of events) {
+    const n = e.dir === 'in' ? e.from : (e.dir === 'out' && e.kind === 'reply' ? e.to : null);
+    if (!n || TEST_TO.has(n)) continue;
+    if (e.dir === 'in' && e.kind !== 'other') continue;         // «وقف/اشتراك» مش محتاجين رد
+    let t = m.get(n); if (!t) m.set(n, t = { n, ins: [], lastIn: 0, lastReply: 0 });
+    if (e.dir === 'in') { t.ins.push(e); t.lastIn = Math.max(t.lastIn, e.t); } else t.lastReply = Math.max(t.lastReply, e.t);
+  }
+  const out = [];
+  for (const t of m.values()) {
+    if (!t.lastIn) continue;                                    // رديت بس من غير رسالة منه في الـ 300 حدث الأخيرين
+    t.ins.sort((a, b) => a.t - b.t);
+    t.answered = t.lastIn <= Math.max(t.lastReply, done[t.n] || 0);
+    out.push(t);
+  }
+  return out.sort((a, b) => b.lastIn - a.lastIn);
+}
+async function inboxBadge() {                      // العدد اللي لسه محدش رد عليه جنب اسم التبويب
+  const el = $('#waInboxN', ROOT); if (!el) return;
+  if (!ls.get(KEY_LS)) { el.textContent = ''; return; }
+  try {
+    const [ev, done] = await Promise.all([getEvents(), loadDone()]);
+    const n = buildThreads(ev, done).filter(t => !t.answered).length;
+    el.innerHTML = n ? ` <span class="n" style="background:#C0392B;color:#fff;border-radius:999px;padding:1px 8px;font-size:12px">${n}</span>` : '';
+  } catch { el.textContent = ''; }
+}
+const agoTxt = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 60 ? `من ${m} دقيقة` : m < 1440 ? `من ${Math.round(m / 60)} ساعة` : `من ${Math.round(m / 1440)} يوم`; };
+
+async function renderInbox(body) {
+  if (!ls.get(KEY_LS)) { body.innerHTML = '<div class="banner">حط مفتاح الإرسال الأول (فوق) علشان تشوف الردود.</div>'; return; }
+  const [events, done] = await Promise.all([getEvents(), loadDone(), loadCust().catch(() => null)]);
+  const all = buildThreads(events, done);
+  const todo = all.filter(t => !t.answered), shown = ST.inboxAll ? all : todo;
+  const nameOf = n => { const x = PHONE_IX && PHONE_IX[n]; return x ? String(x.name).replace(/\*/g, '') : null; };
+  body.innerHTML = `
+    <p class="sub"><b>${todo.length}</b> عميل كتبوا ومحدش رد عليهم${all.length - todo.length ? ` · ${all.length - todo.length} اتردّ عليهم` : ''} (آخر 30 يوم).
+      الرد من الرقم الرسمي ممكن بس لو آخر رسالة منه <b>أقل من 24 ساعة</b> (قاعدة ميتا). الأقدم: «افتح على 012» وردّ من واتساب الصيدلية.</p>
+    <label style="display:inline-flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" id="waInAll" ${ST.inboxAll ? 'checked' : ''}> اعرض اللي اتردّ عليهم كمان</label>
+    <div id="waInRows">${shown.map(t => {
+      const nm = nameOf(t.n), left = 24 - (Date.now() - t.lastIn) / 3.6e6, open = left > 0;
+      const ph = '0' + t.n.replace(/^20/, '');
+      const greet = `السلام عليكم ${firstName(nm || '')} 👋\nمعاك صيدلية د/أنس نحيلة.`;
+      return `<div class="wrow${t.answered ? '' : ' sel'}" data-n="${t.n}" style="display:block">
+        <div class="wname">${esc(nm || ph)} ${nm ? `<span class="sub">· ${ph}</span>` : '<span class="tag">مش مسجل عندنا</span>'} ${t.answered ? '<span class="tag">اتردّ عليه ✅</span>' : ''}</div>
+        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(e => `<div>💬 <span style="color:var(--muted)">${agoTxt(e.t)}:</span> «${esc(e.text && !e.text.startsWith('[') ? e.text : 'بعت صورة/ملف/صوت (مش بيظهر هنا) — شوفه على واتساب')}»</div>`).join('')}</div>
+        <div class="sub" style="margin:6px 0">${open ? `🟢 نافذة الرد مفتوحة (باقي ~${left >= 1 ? Math.floor(left) + ' ساعة' : Math.max(1, Math.round(left * 60)) + ' دقيقة'})` : '🔴 خارج الـ 24 ساعة — الرد من الرقم الرسمي مش متاح'}</div>
+        ${open ? `<textarea class="wq" data-draft="${t.n}" rows="2" placeholder="اكتب ردك (بيتبعت من الرقم الرسمي)…" style="width:100%;font-size:16px;border-radius:12px;padding:10px 12px;border:1px solid #d7dde0;background:var(--card);min-height:64px">${esc(ST.draft[t.n] || '')}</textarea>` : ''}
+        <div class="wact">${open ? `<button type="button" class="wbtn" style="background:var(--navy);color:#fff;border:0" data-reply="${t.n}">📤 ابعت</button>` : ''}
+          <a class="wbtn" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="https://wa.me/${t.n}?text=${encodeURIComponent(greet)}">📱 افتح على 012</a>
+          ${t.answered ? '' : `<button type="button" class="wbtn" data-done="${t.n}">✅ تم الرد</button>`}</div>
+        <div class="res" data-res="${t.n}">${esc(ST.res['r' + t.n] || '')}</div></div>`;
+    }).join('') || '<p class="sub">مفيش ردود لسه محدش رد عليها 🎉</p>'}</div>`;
+  $('#waInAll', body).onchange = e => { ST.inboxAll = e.target.checked; render(true); };
+  body.querySelectorAll('textarea[data-draft]').forEach(ta => ta.oninput = () => { ST.draft[ta.dataset.draft] = ta.value; });
+  body.querySelectorAll('button[data-done]').forEach(b => b.onclick = async () => {
+    const n = b.dataset.done; DONE[n] = Date.now(); b.disabled = true; b.textContent = '⏳…';
+    try { await saveDone(); } catch (e) { delete DONE[n]; alert('مقدرتش أحفظ: ' + (e.code || e.message)); }
+    inboxBadge(); render(true); });
+  body.querySelectorAll('button[data-reply]').forEach(b => b.onclick = async () => {
+    const n = b.dataset.reply, text = (ST.draft[n] || '').trim();
+    if (!text) { ST.res['r' + n] = '⚠️ اكتب الرد الأول'; render(true); return; }
+    b.disabled = true; b.textContent = '⏳…';
+    try {
+      const j = await api('/reply', { method: 'POST', body: JSON.stringify({ to: n, text }) });
+      if (j.ok) { delete ST.draft[n]; ST.res['r' + n] = '✅ اتبعت'; DONE[n] = Date.now(); saveDone().catch(() => {}); ST.evCache = null; }
+      else ST.res['r' + n] = '⚠️ ' + (j.code === 131047 ? 'النافذة اتقفلت (أكتر من 24 ساعة) — استخدم «افتح على 012»' : (j.error || 'فشل'));
+    } catch (e) { ST.res['r' + n] = '⚠️ ' + e.message; }
+    inboxBadge(); render(true); });
 }
 
 /* ---------- الدخول ---------- */
 export async function mountWhatsApp(root) {
-  ROOT = root; root.id = 'waRoot'; DB = getFirestore(getApp()); LOCAL = null; css(); shell(); stats(); render();
+  ROOT = root; root.id = 'waRoot'; DB = getFirestore(getApp()); LOCAL = null; css(); shell(); stats(); render(); inboxBadge();
 }
 // للتجربة المحلية من غير Firestore
 export function mountLocal(root, data) {
-  ROOT = root; root.id = 'waRoot'; LOCAL = data; css(); shell(); stats(); render();
+  ROOT = root; root.id = 'waRoot'; LOCAL = data; css(); shell(); stats(); render(); inboxBadge();
 }
