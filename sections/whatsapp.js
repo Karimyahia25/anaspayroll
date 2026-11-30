@@ -266,7 +266,7 @@ function rowHtml(r, why, act, extra) {     // why: لو متحدد، الصف م
     <input type="checkbox" id="wc${c}" data-c="${c}" ${sel ? 'checked' : ''} ${off ? 'disabled' : ''}>
     <div class="wmain">
       <label for="wc${c}">
-        <div class="wname">${esc(String(r['العميل']).replace(/\*/g, ''))} ${r['سوشيال'] ? '<span class="tag soc">سوشيال</span>' : ''}${note ? ` <span class="tag late">${esc(note)}</span>` : ''}</div>
+        <div class="wname">${esc(String(r['العميل']).replace(/\*/g, ''))} ${r['سوشيال'] ? '<span class="tag soc">سوشيال</span>' : ''}${ST.neg && ST.neg.has(waNum(r['الموبايل'])) ? ' <span class="tag late">🔴 عمل تفاعل سلبي على رسالة — فكّر قبل ما تبعتله</span>' : ''}${note ? ` <span class="tag late">${esc(note)}</span>` : ''}</div>
         <div class="wsub">
           <span class="tag">${esc(r['المجموعة'])}</span><span class="tag ${late ? 'late' : ''}">${esc(r['الحالة'])}</span>
           <br>${esc(r['الأصناف'])}
@@ -291,6 +291,7 @@ async function renderList(body) {
   const sentAt = await getSent();                                       // {كود: وقت آخر تذكير} — آخر 20 يوم (متخزن دقيقتين)
   await loadDis();
   const vis = await loadVisits().catch(() => ({}));                       // مشتريات آخر 90 يوم — لنتيجة كل رسالة اتبعتت
+  ST.neg = await negReactNumbers();                                       // 🔴 اللي عملوا تفاعل سلبي — علامة في الصف وتحذير في التأكيد
   const kindOf = r => r._kind || 'chronic';
   const flt = r => (!ST.soc || r['سوشيال']) && (ST.cat === 'all' || kindOf(r) === ST.cat);
   const isSent = r => !!sentAt[String(r['الكود'])];
@@ -361,10 +362,12 @@ async function sendMany(list) {
   if (list.length > 20) { alert('الحد 20 عميل في المرة.'); return; }
   const cost = Math.round(list.length * 3.2);
   const nh = list.filter(x => x.held).length;
+  const negs = list.filter(x => ST.neg && ST.neg.has(waNum(x.phone)));
   const samples = []; const seenK = new Set();                          // نموذج الرسالة لكل نوع قالب في الدفعة
   for (const x of list) if (x.tpl && !seenK.has(x.kind || '')) { seenK.add(x.kind || ''); samples.push(x.tpl); }
   if (!confirm(`هبعت تذكير لـ ${list.length} عميل (≈ ${cost} ج):\n\n` + list.map(x => `• ${x.label} — «${x.name}»${x.held ? ' ⚠️ (من اللي اتشالوا)' : ''}`).join('\n') +
     (nh ? `\n\n⚠️ ${nh} منهم من قسم «اتشالوا» (بعيد / عنوان مجهول / اشترى مرة بس) — انت اللي اخترتهم بإيدك.` : '') +
+    (negs.length ? `\n\n🔴 ${negs.length} منهم عمل تفاعل سلبي على رسالة قبل كده (ممكن يكون مزعوج):\n` + negs.map(x => '• ' + x.label).join('\n') : '') +
     (samples.length ? '\n\n— الرسالة (نموذج' + (samples.length > 1 ? ' لكل نوع' : '') + ') —\n' + samples.join('\n\n———\n') : '') + '\n\nمتأكد؟')) return;
   ST.busy = true; let ok = 0;
   for (const [i, x] of list.entries()) {
@@ -462,7 +465,7 @@ async function renderEvents(body) {
   const KIND = { stop: '🛑 وقف التذكير', start: '🔔 رجّع التذكير', other: '💬 رد' };
   const ST_AR = { sent: '✓ اتبعت', delivered: '✓✓ وصلت', read: '👁️ اتقرت', failed: '⚠️ موصلتش' };
   const rows = events.filter(e => e.dir !== 'st');
-  const replies = rows.filter(e => e.dir === 'in').length, sent = rows.filter(e => e.dir === 'out' && !TEST_TO.has(e.to) && e.kind !== 'intro' && e.kind !== 'reply');   // تجارب د. يحيى على رقمه مش بتتحسب
+  const replies = rows.filter(e => e.dir === 'in' && !isReact(e)).length, sent = rows.filter(e => e.dir === 'out' && !TEST_TO.has(e.to) && e.kind !== 'intro' && e.kind !== 'reply');   // تجارب د. يحيى على رقمه مش بتتحسب
   const read = sent.filter(e => st[e.id] && st[e.id].status === 'read').length;
   // اشترى بعد التذكير؟ فاتورة لنفس العميل من يوم الإرسال لحد ROI_DAYS يوم بعده (من crm/visits — بتتحدّث كل يوم الصبح)
   const day = cairoDay;
@@ -498,9 +501,19 @@ async function renderEvents(body) {
   }
   const roi = sent.length ? `<div class="banner" style="background:#EAF7F1">💰 مشتريات اللي اتبعتلهم: <b>${nb}</b> من ${sent.length} اشتروا خلال ${ROI_DAYS} أيام بـ <b>${N(rev)}</b> ج · التكلفة ≈ ${N(cost)} ج
       <div class="sub" style="font-size:12px">ده مش كله بسبب التذكير — جزء منهم كان هيشتري لوحده لأن ميعاده قرّب. المشتريات بتتحدّث كل يوم الصبح (فاتورة النهارده بتظهر بكره).</div>${cmp}</div>` : '';
+  const byId = {}; for (const e of events) if (e.dir === 'out' && e.id) byId[e.id] = e;
+  const CLS = { pos: ['🟢', '#0B6E66'], neg: ['🔴', '#A12B2B'], neu: ['⚪', '#5b6b73'], unk: ['⚪', '#5b6b73'] };
+  const reactRow = e => {
+    const { em, cls } = reactOf(e), src = e.rmid && byId[e.rmid];
+    const on = src ? (src.kind === 'reply' ? 'رد منّا' : `تذكير يوم ${dm(new Date(src.t).toISOString().slice(0, 10))}`) : 'رسالة منّا';
+    return `<div class="ev"><div class="t">${tm(e.t)}</div><div><b style="color:${CLS[cls][1]}">${CLS[cls][0]} تفاعل ${em ? esc(em) : '(الإيموجي مش متسجل — قبل 30/11)'}</b> من ${esc(who(e.from))} على ${on}${cls === 'neg' ? ' — <b>ممكن يكون مزعوج</b>' : ''}</div></div>`;
+  };
+  const rc = rows.filter(isReact).map(reactOf), rcPos = rc.filter(x => x.cls === 'pos').length, rcNeg = rc.filter(x => x.cls === 'neg').length;
+  const reactLine = rc.length ? `<div class="sub" style="margin:4px 0">تفاعلات إيموجي: ${rc.length} — 🟢 ${rcPos} إيجابي · 🔴 ${rcNeg} سلبي · ⚪ ${rc.length - rcPos - rcNeg} محايد/مش واضح</div>` : '';
   body.innerHTML = `<p class="sub">آخر 30 يوم: اتبعت <b>${sent.length}</b> · اتقرى <b>${read}</b> · ردود على الرقم <b>${replies}</b>.
     دوسة «جهزوا طلبي» بتفتح واتساب 012 والأصناف مكتوبة في رسالة العميل — بتوصل الفريق هناك ومش بتظهر هنا. والردود الكتابية على الرقم ده بتتبلّغ لجروب الفرع كمان.</p>${roi}
-    ${rows.map(e => e.dir === 'in'
+    ${reactLine}
+    ${rows.map(e => isReact(e) ? reactRow(e) : e.dir === 'in'
       ? `<div class="ev"><div class="t">${tm(e.t)}</div><div><b>${KIND[e.kind] || '💬'}</b> من ${esc(who(e.from))}${e.text && e.kind === 'other' ? `<div class="sub">«${esc(e.text)}»</div>` : ''}</div></div>`
       : e.kind === 'reply' ? `<div class="ev"><div class="t">${tm(e.t)}</div><div>↩️ رديت على ${esc(who(e.to))}<div class="sub">«${esc(e.text || '')}»</div></div></div>`
       : `<div class="ev"><div class="t">${tm(e.t)}</div><div>📤 تذكير لـ ${esc(who(e.to))} «${esc(e.name)}» — ${esc(ST_AR[st[e.id] && st[e.id].status] || '✓ اتبعت')}${st[e.id] && (st[e.id].err || st[e.id].ecode) ? ` (${esc(ECODE[st[e.id].ecode] || st[e.id].err)})` : ''}${bought[e.id || e.t] ? ` · <b style="color:#0B6E66">🛒 اشترى بـ ${N(bought[e.id || e.t])} ج</b>` : ''}</div></div>`).join('') || '<p class="sub">لسه مفيش حاجة.</p>'}`;
@@ -526,6 +539,17 @@ async function getEvents(force) {                  // كاش دقيقة — كل
   const { events } = await api('/events?limit=300');
   ST.evCache = events; ST.evAt = Date.now();
   return events;
+}
+/* (30/11، طلبه) تفاعلات الإيموجي: 🟢 إيجابي / 🔴 سلبي / ⚪ محايد — علامة بس (مفيش إيقاف تلقائي). التفاعل السلبي على تذكير = ممكن العميل مزعوج. */
+const normEmoji = s => String(s || '').replace(/[\u{1F3FB}-\u{1F3FF}\uFE0F\u200D]/gu, '').trim();
+const POS = new Set(['👍', '❤', '😍', '🙏', '👌', '😊', '🔥', '💙', '💚', '💜', '🥰', '😘', '👏', '✅', '😁', '🤩', '💪', '🌹', '😇', '🤝'].map(normEmoji));
+const NEG = new Set(['👎', '😡', '😠', '🤬', '😤', '😞', '😒', '😢', '😭', '🙄', '💔', '😖', '😣', '😩', '😫', '🖕', '🤮', '😑', '😔'].map(normEmoji));
+const isReact = e => e.dir === 'in' && (e.kind === 'react' || e.type === 'reaction');
+const reactOf = e => { const em = normEmoji(String(e.text || '').replace(/^\[reaction\]\s*/, '')); return { em, cls: !em ? 'unk' : POS.has(em) ? 'pos' : NEG.has(em) ? 'neg' : 'neu' }; };
+async function negReactNumbers() {                  // أرقام العملاء اللي عملوا تفاعل سلبي (آخر 30 يوم)
+  if (!ls.get(KEY_LS)) return new Set();
+  const ev = await getEvents().catch(() => []);
+  return new Set(ev.filter(e => isReact(e) && reactOf(e).cls === 'neg').map(e => e.from));
 }
 function buildThreads(events, done) {
   const m = new Map();
