@@ -21,7 +21,7 @@ const dm = s => { const m = String(s || '').match(/(\d{4})-(\d{2})-(\d{2})(?:[ T
 let ROOT, DB = null, LOCAL = null, LIST = null, CUST = null, PHONE_IX = null;
 let ST = { tab: 'list', soc: false, sel: new Set(), q: '', shown: 40, busy: false, res: {},
            open: { recent: false, hold: false, held: false, dis: false }, sentAt: null, sentT: 0,
-           draft: {}, evCache: null, evAt: 0, inboxAll: false, media: {} };   // open = أقسام «اتشالوا/اتبعتلهم…» تفضل مفتوحة بعد أي إعادة رسم
+           draft: {}, evCache: null, evAt: 0, inboxAll: false, media: {}, cat: 'all' };   // open = أقسام «اتشالوا/اتبعتلهم…» تفضل مفتوحة بعد أي إعادة رسم
 
 /* ---------- الاسم في الرسالة (نفس قواعد wa_remind.first_name على السيرفر) ---------- */
 const TITLES = new Set(['ا', 'أ', 'د', 'م', 'ح', 'دكتور', 'دكتوره', 'دكتورة', 'مدام', 'استاذ', 'أستاذ', 'استاذة', 'أستاذة', 'الحاج', 'الحاجة', 'حاج', 'حاجة', 'سوشيال']);
@@ -154,6 +154,11 @@ function css() {
 #waRoot .wtabs{display:flex;gap:6px;margin:6px 0 12px;flex-wrap:wrap}
 #waRoot .wtabs button{border-radius:999px;padding:10px 16px;min-height:44px;background:var(--card);color:var(--muted);border:0;box-shadow:0 1px 3px rgba(0,0,0,.08);font-weight:600}
 #waRoot .wtabs button.on{background:var(--navy);color:#fff}
+#waRoot .wchips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+#waRoot .wchips button{border-radius:999px;padding:8px 14px;min-height:40px;background:var(--card);color:var(--muted);border:0;box-shadow:0 1px 3px rgba(0,0,0,.08);font-weight:600;font-size:14px}
+#waRoot .wchips button.on{background:var(--navy);color:#fff}
+#waRoot .wchips .cn{background:rgba(0,0,0,.08);border-radius:999px;padding:0 7px;margin-inline-start:4px;font-size:12px}
+#waRoot .wchips button.on .cn{background:rgba(255,255,255,.25)}
 #waRoot .wrow{display:flex;gap:10px;align-items:flex-start;background:var(--card);border-radius:14px;padding:12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
 #waRoot .wrow.sel{outline:2px solid var(--green)}
 #waRoot .wrow input[type=checkbox]{width:22px;height:22px;margin-top:3px;flex:0 0 auto}
@@ -247,7 +252,7 @@ async function render(quiet) {                    // quiet = إعادة رسم �
   if (quiet) window.scrollTo(0, y);
 }
 
-function rowHtml(r, why, act) {     // why: لو متحدد، الصف مش قابل للاختيار (اتبعتله قريب / مجموعة المقارنة) — وده سببه
+function rowHtml(r, why, act, extra) {     // why: لو متحدد، الصف مش قابل للاختيار (اتبعتله قريب / مجموعة المقارنة) — وده سببه
   // act: 'dis' = زرار «شيله 3 أسابيع» · 'undo' = «رجّعه» (القسم بتاع المشيلين)
   const late = /اتأخر/.test(r['الحالة'] || '');
   const res = ST.res[r['الكود']];
@@ -270,6 +275,7 @@ function rowHtml(r, why, act) {     // why: لو متحدد، الصف مش قا
         </div>
       </label>
       ${res ? `<div class="res">${esc(res)}</div>` : ''}
+      ${extra ? `<div class="res" style="color:#0B6E66;font-weight:600">${extra}</div>` : ''}
       <div class="wact">${tpl}${btn}</div>
     </div></div>`;
 }
@@ -284,7 +290,9 @@ async function renderList(body) {
   const L = await loadList();
   const sentAt = await getSent();                                       // {كود: وقت آخر تذكير} — آخر 20 يوم (متخزن دقيقتين)
   await loadDis();
-  const flt = r => !ST.soc || r['سوشيال'];
+  const vis = await loadVisits().catch(() => ({}));                       // مشتريات آخر 90 يوم — لنتيجة كل رسالة اتبعتت
+  const kindOf = r => r._kind || 'chronic';
+  const flt = r => (!ST.soc || r['سوشيال']) && (ST.cat === 'all' || kindOf(r) === ST.cat);
   const isSent = r => !!sentAt[String(r['الكود'])];
   const all = (L.rows || []).filter(flt);
   const recent = all.filter(isSent);
@@ -292,24 +300,36 @@ async function renderList(body) {
     for (const r of [...(L.rows || []), ...(L.held || [])].filter(flt)) if (!seen.has(r['الكود']) && isDis(r['الكود']) && !isSent(r)) { seen.add(r['الكود']); dismissed.push(r); } }
   const live = r => !isSent(r) && !isDis(r['الكود']);
   const hold = all.filter(r => live(r) && r._hold);
-  const rows = all.filter(r => live(r) && !r._hold);
+  // (30/11) ترتيب: مزمن (الأكتر تأخير الأول) ← حفاضات/لبن ← فيتامينات ← «اشترى مرة»؛ والسوشيال الأول جوه كل نوع
+  const KRANK = { chronic: 0, baby: 1, vitamins: 2, once: 3 };
+  const lateN = r => { const st = String(r['الحالة'] || ''), a = st.match(/اتأخر\s+(\d+)/), b = st.match(/باقي\s+(\d+)/); return a ? +a[1] : b ? -(+b[1]) : 0; };
+  const rows = all.filter(r => live(r) && !r._hold).sort((a, b) => (KRANK[kindOf(a)] ?? 9) - (KRANK[kindOf(b)] ?? 9)
+    || (b['سوشيال'] ? 1 : 0) - (a['سوشيال'] ? 1 : 0) || lateN(b) - lateN(a) || (b['قيمته في الشهر'] || 0) - (a['قيمته في الشهر'] || 0));
+  const CATS = [['all', 'الكل'], ['chronic', '🩺 مزمن'], ['baby', '🍼 حفاضات ولبن'], ['vitamins', '💊 فيتامينات'], ['once', '🆕 اشتروا مرة']];
+  const cnt = {}; for (const r of (L.rows || [])) if (!isSent(r) && !isDis(r['الكود']) && !r._hold && (!ST.soc || r['سوشيال'])) cnt[kindOf(r)] = (cnt[kindOf(r)] || 0) + 1;
+  const outcome = r => {                                                      // اشترى بعد الرسالة؟ (من crm/visits — بتتحدّث كل صبح، فاليوم مش داخل)
+    const t = sentAt[String(r['الكود'])], d0 = cairoDay(t), v = ((vis || {})[String(r['الكود'])] || []).filter(([d]) => d >= d0);
+    return v.length ? `🛒 اشترى بعد الرسالة: ${N(v.reduce((a, x) => a + x[1], 0))} ج (${v.length} ${v.length > 1 ? 'مرات' : 'مرة'})` : `⏳ لسه ما اشتراش بعد الرسالة (${agoTxt(t)})`;
+  };
   const held = (L.held || []).filter(flt).filter(live);
   const skip = Object.entries(L.skip || {}).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ');
   const when = r => dm(new Date(sentAt[String(r['الكود'])]).toISOString().slice(0, 10));
   const op = k => ST.open[k] ? ' open' : '';
   body.innerHTML = `
     <p class="sub">${L.at ? `اتحسبت ${esc(dm(L.at))} (آخر فاتورة ${esc(dm(L.ref))})` : 'لسه مفيش قايمة — بتتعمل مع قوايم العملاء كل يوم الصبح.'} — <b>${rows.length}</b> عميل جاهز${recent.length ? ` · ${recent.length} اتبعتلهم قريب` : ''}${dismissed.length ? ` · ${dismissed.length} مشيلين` : ''}${hold.length ? ` · ${hold.length} مجموعة مقارنة` : ''}${skip ? ` · اتشال: ${esc(skip)}` : ''}</p>
+    <div class="wchips">${CATS.map(([k, l]) => `<button type="button" data-cat="${k}" class="${ST.cat === k ? 'on' : ''}">${l}${k === 'all' ? '' : `<span class="cn">${cnt[k] || 0}</span>`}</button>`).join('')}</div>
     <label style="display:inline-flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" id="waSoc" ${ST.soc ? 'checked' : ''}> سوشيال بس</label>
     <div id="waRows">${rows.slice(0, ST.shown).map(r => rowHtml(r, '', 'dis')).join('') || '<p class="sub">مفيش عملاء جاهزين دلوقتي بالشروط دي.</p>'}</div>
     ${rows.length > ST.shown ? `<button class="ghost" id="waMore">اعرض ${Math.min(40, rows.length - ST.shown)} كمان</button>` : ''}
     ${dismissed.length ? `<details data-k="dis" style="margin-top:10px"${op('dis')}><summary class="sub">⏸️ مشيلين من المتابعة (${dismissed.length}) — بيرجعوا لوحدهم بعد ${DISMISS_DAYS} يوم من الشيل</summary>${dismissed.map(r => rowHtml(r, '!مشيل', 'undo')).join('')}</details>` : ''}
-    ${recent.length ? `<details data-k="recent" style="margin-top:10px"${op('recent')}><summary class="sub">✅ اتبعتلهم آخر ${GAP_DAYS} يوم (${recent.length}) — مش هيتبعتلهم تاني قبل ما تعدّي</summary>${recent.map(r => rowHtml(r, '!اتبعتله ' + when(r))).join('')}</details>` : ''}
+    ${recent.length ? `<details data-k="recent" style="margin-top:10px"${op('recent')}><summary class="sub">✅ اتبعتلهم آخر ${GAP_DAYS} يوم (${recent.length}) — مش هيتبعتلهم تاني قبل ما تعدّي</summary>${recent.map(r => rowHtml(r, '!اتبعتله ' + when(r), '', outcome(r))).join('')}</details>` : ''}
     ${hold.length ? `<details data-k="hold" style="margin-top:10px"${op('hold')}><summary class="sub">🧪 مجموعة المقارنة (${hold.length}) — محدش بيبعتلهم الشهر ده علشان نقيس أثر التذكير بجد</summary>${hold.map(r => rowHtml(r, '!🧪 مقارنة')).join('')}</details>` : ''}
-    ${held.length ? `<details data-k="held" style="margin-top:10px"${op('held')}><summary class="sub">📋 اتشالوا (${held.length}) — بعيد / عنوان مش متسجل / اشتروا مرة بس. <b>اختار منهم بإيدك</b> لو انت عارفهم</summary><p class="sub" style="font-size:12px">⚠️ اللي اشترى مرة بس: رسالة «معاد طلبك الشهري المعتاد» مش دقيقة معاه (مفيش «معتاد» لسه) — الأنسب ليه الحفاضات/اللبن أو الفيتامينات. وأي واحد عنوانه مش متسجل ممكن يكون بعيد.</p>${held.map(r => rowHtml(r, r['سبب الاستبعاد'], 'dis')).join('')}</details>` : ''}
+    ${held.length ? `<details data-k="held" style="margin-top:10px"${op('held')}><summary class="sub">📋 اتشالوا (${held.length}) — بعيد / عنوان مش متسجل / مرات شرا قليلة / <b>فات ميعاده أكتر من 14 يوم</b>. <b>اختار منهم بإيدك</b> لو انت عارفهم</summary><p class="sub" style="font-size:12px">⚠️ اللي اشترى مرة بس: رسالة «معاد طلبك الشهري المعتاد» مش دقيقة معاه (مفيش «معتاد» لسه) — الأنسب ليه الحفاضات/اللبن أو الفيتامينات. وأي واحد عنوانه مش متسجل ممكن يكون بعيد. واللي «فات ميعاده»: الرسالة بتقول «قرّب» وهو اتأخر — اختار بمزاجك.</p>${held.map(r => rowHtml(r, r['سبب الاستبعاد'], 'dis')).join('')}</details>` : ''}
     <div class="bar"><button id="waSend" ${ST.sel.size ? '' : 'disabled'}>📤 ابعت للمحددين (${ST.sel.size})</button>
       <button class="ghost" id="waClr" ${ST.sel.size ? '' : 'disabled'}>إلغاء التحديد</button>
       <span class="sub" id="waProg"></span></div>`;
   $('#waSoc', body).onchange = e => { ST.soc = e.target.checked; ST.shown = 40; render(true); };
+  body.querySelectorAll('button[data-cat]').forEach(b => b.onclick = () => { ST.cat = b.dataset.cat; ST.shown = 40; render(true); });
   const more = $('#waMore', body); if (more) more.onclick = () => { ST.shown += 40; render(true); };
   // (26/11) العلامة بتتحدّث مكانها: من غير إعادة رسم ولا سؤال للسيرفر ولا قفل للأقسام ولا قفزة لفوق
   body.querySelectorAll('input[data-c]').forEach(cb => cb.onchange = () => {
@@ -513,13 +533,13 @@ function buildThreads(events, done) {
     const n = e.dir === 'in' ? e.from : (e.dir === 'out' && e.kind === 'reply' ? e.to : null);
     if (!n || TEST_TO.has(n)) continue;
     if (e.dir === 'in' && e.kind !== 'other') continue;         // «وقف/اشتراك» مش محتاجين رد
-    let t = m.get(n); if (!t) m.set(n, t = { n, ins: [], lastIn: 0, lastReply: 0 });
-    if (e.dir === 'in') { t.ins.push(e); t.lastIn = Math.max(t.lastIn, e.t); } else t.lastReply = Math.max(t.lastReply, e.t);
+    let t = m.get(n); if (!t) m.set(n, t = { n, ins: [], outs: [], lastIn: 0, lastReply: 0 });
+    if (e.dir === 'in') { t.ins.push(e); t.lastIn = Math.max(t.lastIn, e.t); } else { t.outs.push(e); t.lastReply = Math.max(t.lastReply, e.t); }
   }
   const out = [];
   for (const t of m.values()) {
     if (!t.lastIn) continue;                                    // رديت بس من غير رسالة منه في الـ 300 حدث الأخيرين
-    t.ins.sort((a, b) => a.t - b.t);
+    t.ins.sort((a, b) => a.t - b.t); t.outs.sort((a, b) => a.t - b.t);
     t.answered = t.lastIn <= Math.max(t.lastReply, done[t.n] || 0);
     out.push(t);
   }
@@ -564,12 +584,24 @@ async function loadMedia(btn) {
   } catch (e) { btn.disabled = false; btn.textContent = '⚠️ ' + e.message + ' — جرّب تاني'; setTimeout(() => { btn.textContent = old; }, 4000); }
 }
 
+/* ردود جاهزة (بتتحط في مربع الكتابة وانت بتعدّل وتبعت — مش بتتبعت لوحدها). من غير أسماء أدوية ولا أسعار. */
+const CANNED = [
+  'أهلاً بحضرتك 👋 تحت أمرك. تحب نجهزلك الطلب ونوصلهولك لحد باب بيتك؟',
+  'ثواني ونرد على حضرتك بالتفاصيل 🙏',
+  'ممكن حضرتك تبعتلنا اسم الصنف أو صورة العلبة علشان نتأكد؟',
+  'شكراً لتواصل حضرتك 💙 لو احتجت أي حاجة إحنا فاتحين 24 ساعة.',
+];
 async function renderInbox(body) {
   if (!ls.get(KEY_LS)) { body.innerHTML = '<div class="banner">حط مفتاح الإرسال الأول (فوق) علشان تشوف الردود.</div>'; return; }
-  const [events, done] = await Promise.all([getEvents(), loadDone(), loadCust().catch(() => null)]);
+  const [events, done, vis] = await Promise.all([getEvents(), loadDone(), loadVisits().catch(() => ({})), loadCust().catch(() => null)]);
   const all = buildThreads(events, done);
   const todo = all.filter(t => !t.answered), shown = ST.inboxAll ? all : todo;
   const nameOf = n => { const x = PHONE_IX && PHONE_IX[n]; return x ? String(x.name).replace(/\*/g, '') : null; };
+  const hist = n => {                                                                    // سجل العميل: عنوانه وآخر زيارة ومشترياته آخر 90 يوم
+    const x = PHONE_IX && PHONE_IX[n]; if (!x) return 'مش عميل مسجل عندنا';
+    const c = (CUST || {})[x.id] || [], v = (vis || {})[String(x.id)] || [], tot = v.reduce((a, y) => a + y[1], 0);
+    return `📍 ${esc(c[4] || 'عنوان مش متسجل')} · آخر زيارة ${esc(dm(c[2]) || '—')}${c[3] ? ' · عميل توصيل' : ''} · 🛒 آخر 90 يوم: ${v.length ? `${v.length} مرات بـ ${N(tot)} ج` : 'مفيش مشتريات'}`;
+  };
   body.innerHTML = `
     <p class="sub"><b>${todo.length}</b> عميل كتبوا ومحدش رد عليهم${all.length - todo.length ? ` · ${all.length - todo.length} اتردّ عليهم` : ''} (آخر 30 يوم).
       الرد من الرقم الرسمي ممكن بس لو آخر رسالة منه <b>أقل من 24 ساعة</b> (قاعدة ميتا). الأقدم: «افتح على 012» وردّ من واتساب الصيدلية.</p>
@@ -580,8 +612,10 @@ async function renderInbox(body) {
       const greet = `السلام عليكم ${firstName(nm || '')} 👋\nمعاك صيدلية د/أنس نحيلة.`;
       return `<div class="wrow${t.answered ? '' : ' sel'}" data-n="${t.n}" style="display:block">
         <div class="wname">${esc(nm || ph)} ${nm ? `<span class="sub">· ${ph}</span>` : '<span class="tag">مش مسجل عندنا</span>'} ${t.answered ? '<span class="tag">اتردّ عليه ✅</span>' : ''}</div>
-        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(msgLine).join('')}</div>
+        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(msgLine).join('')}${t.outs.slice(-2).map(e => `<div>↩️ <span style="color:var(--muted)">${agoTxt(e.t)}:</span> رديت «${esc(e.text || '')}»</div>`).join('')}</div>
+        <div class="sub" style="font-size:12px;margin-top:2px">${hist(t.n)}</div>
         <div class="sub" style="margin:6px 0">${open ? `🟢 نافذة الرد مفتوحة (باقي ~${left >= 1 ? Math.floor(left) + ' ساعة' : Math.max(1, Math.round(left * 60)) + ' دقيقة'})` : '🔴 خارج الـ 24 ساعة — الرد من الرقم الرسمي مش متاح'}</div>
+        ${open ? `<div class="wact" style="margin:0 0 6px">${CANNED.map((c, i) => `<button type="button" class="wbtn" style="min-height:34px;font-size:12px" data-canned="${i}" data-for="${t.n}">${esc(c.length > 22 ? c.slice(0, 22) + '…' : c)}</button>`).join('')}</div>` : ''}
         ${open ? `<textarea class="wq" data-draft="${t.n}" rows="2" placeholder="اكتب ردك (بيتبعت من الرقم الرسمي)…" style="width:100%;font-size:16px;border-radius:12px;padding:10px 12px;border:1px solid #d7dde0;background:var(--card);min-height:64px">${esc(ST.draft[t.n] || '')}</textarea>` : ''}
         <div class="wact">${open ? `<button type="button" class="wbtn" style="background:var(--navy);color:#fff;border:0" data-reply="${t.n}">📤 ابعت</button>` : ''}
           <a class="wbtn" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="https://wa.me/${t.n}?text=${encodeURIComponent(greet)}">📱 افتح على 012</a>
@@ -591,6 +625,9 @@ async function renderInbox(body) {
   $('#waInAll', body).onchange = e => { ST.inboxAll = e.target.checked; render(true); };
   body.querySelectorAll('textarea[data-draft]').forEach(ta => ta.oninput = () => { ST.draft[ta.dataset.draft] = ta.value; });
   body.querySelectorAll('button[data-media]').forEach(b => b.onclick = () => loadMedia(b));
+  body.querySelectorAll('button[data-canned]').forEach(b => b.onclick = () => {                  // رد جاهز ← مربع الكتابة (تعدّله وتبعت)
+    const n = b.dataset.for, ta = body.querySelector(`textarea[data-draft="${n}"]`), c = CANNED[+b.dataset.canned];
+    ST.draft[n] = ST.draft[n] ? ST.draft[n] + '\n' + c : c; if (ta) { ta.value = ST.draft[n]; ta.focus(); } });
   body.querySelectorAll('button[data-done]').forEach(b => b.onclick = async () => {
     const n = b.dataset.done; DONE[n] = Date.now(); b.disabled = true; b.textContent = '⏳…';
     try { await saveDone(); } catch (e) { delete DONE[n]; alert('مقدرتش أحفظ: ' + (e.code || e.message)); }
