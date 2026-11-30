@@ -532,7 +532,7 @@ function buildThreads(events, done) {
   for (const e of events) {
     const n = e.dir === 'in' ? e.from : (e.dir === 'out' && e.kind === 'reply' ? e.to : null);
     if (!n || TEST_TO.has(n)) continue;
-    if (e.dir === 'in' && e.kind !== 'other') continue;         // «وقف/اشتراك» مش محتاجين رد
+    if (e.dir === 'in' && (e.kind !== 'other' || e.type === 'reaction')) continue;   // «وقف/اشتراك» والتفاعلات بالإيموجي مش محتاجين رد
     let t = m.get(n); if (!t) m.set(n, t = { n, ins: [], outs: [], lastIn: 0, lastReply: 0 });
     if (e.dir === 'in') { t.ins.push(e); t.lastIn = Math.max(t.lastIn, e.t); } else { t.outs.push(e); t.lastReply = Math.max(t.lastReply, e.t); }
   }
@@ -572,7 +572,10 @@ function msgLine(e) {
       <div class="wmedia" data-type="${esc(e.type)}" data-fname="${esc(e.fname || '')}">${c ? mediaEl(c, e.type, e.fname) : `<button type="button" class="wbtn" data-media="${esc(e.mid)}">${ic} اعرض ${nm}</button>`}</div></div>`;
   }
   const txt = e.text && !e.text.startsWith('[') ? e.text : null;
-  return `<div>💬 ${when} ${txt ? `«${esc(txt)}»` : 'بعت صورة/ملف/صوت قبل التحديث — مش متاح هنا (اطلب منه يبعتها تاني)'}</div>`;
+  if (txt) return `<div>💬 ${when} «${esc(txt)}»</div>`;
+  const OTHER = { location: '📍 بعت لوكيشن', contacts: '👤 بعت جهة اتصال', reaction: '👍 تفاعل بإيموجي', unsupported: '⚠️ رسالة نوعها مش مدعوم', button: '🔘 داس زرار', interactive: '🔘 رد على زرار' };
+  if (OTHER[e.type]) return `<div>💬 ${when} ${OTHER[e.type]}</div>`;
+  return `<div>💬 ${when} بعت صورة/ملف/صوت قبل التحديث — مش متاح هنا (اطلب منه يبعتها تاني)</div>`;
 }
 async function loadMedia(btn) {
   const box = btn.closest('.wmedia'), mid = btn.dataset.media; btn.disabled = true; const old = btn.textContent; btn.textContent = '⏳…';
