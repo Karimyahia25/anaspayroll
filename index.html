@@ -2822,16 +2822,64 @@ window.atab = n => {
     if (p) p.classList.toggle('hide', i !== n); if (t) t.classList.toggle('on', i === n); });
   $('perBox').style.display = (n === 0 || n === 4) ? '' : 'none';
   if ((n === 0 || n === 4) && !DASH.periods.length) loadDash();
-  if (n === 2) loadStaff(); if (n === 3) loadQ(); if (n === 5) otAdmin(); if (n === 6) pmAdmin(); if (n === 7) cashAdmin(); if (n === 11) advAdmin(); if (n === 8) openInventory(); if (n === 9) openCustomers(); if (n === 10) openOrder(); if (n === 12) openDelivery(); if (n === 13) openWhatsApp();
+  if (n === 2) loadStaff(); if (n === 3) loadQ(); if (n === 5) otAdmin(); if (n === 6) pmAdmin(); if (n === 7) cashAdmin(); if (n === 11) advAdmin(); if (n === 8) openInventory(); if (n === 9) openCustomers(); if (n === 10) openOrder(); if (n === 12) openDelivery(); if (n === 13) { openWhatsApp(); setTimeout(() => window.waSeen && window.waSeen(), 0); }
 };
 
 // (23/11، طلبه) تبويب «💬 واتساب» — للأدمن بس: تذكير الطلب الشهري + بحث بالاسم/الرقم + الردود
 let WA_ON = false;
 async function openWhatsApp(){
   if (WA_ON || !$('waRoot')) return; WA_ON = true;
-  try { const m = await import('./sections/whatsapp.js?v=13'); await m.mountWhatsApp($('waRoot')); }
+  try { const m = await import('./sections/whatsapp.js?v=14'); await m.mountWhatsApp($('waRoot')); }
   catch (e) { WA_ON = false; $('waRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل قسم الواتساب: ${esc(e.code || e.message)}</div>`; }
 }
+
+// (30/11، طلبه) تنبيه فوري على الموقع لما عميل يرد على رقم الواتساب الرسمي — للأدمن (اللي معاه مفتاح الإرسال) وهو فاتح الموقع، حتى لو التبويب في الخلفية.
+// بيسأل الـ Worker كل 30 ثانية (GET /inbox = قراية KV واحدة): عدّاد الردود الجديدة على زرار «واتساب» + عنوان التبويب + صوت + إشعار المتصفح (لو فعّلته) + شريط «افتح».
+(function waAlert(){
+  const WORKER = 'https://anas-wa.anasnehila.workers.dev', K = 'wa_admin_key', SEEN = 'wa_inbox_seen_cnt';
+  const g = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, s = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  const baseTitle = document.title; let latest = null, prev = null, busy = false;
+  const beep = () => { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), v = a.createGain();
+    o.connect(v); v.connect(a.destination); o.frequency.value = 880; v.gain.setValueAtTime(.001, a.currentTime); v.gain.exponentialRampToValueAtTime(.2, a.currentTime + .02);
+    v.gain.exponentialRampToValueAtTime(.001, a.currentTime + .45); o.start(); o.stop(a.currentTime + .5); } catch {} };
+  const unread = () => latest == null ? 0 : Math.max(0, latest - (parseInt(g(SEEN) || '0', 10)));
+  function paint(){
+    const n = unread(), b = document.getElementById('at13');
+    if (b) b.innerHTML = '💬 واتساب' + (n ? ` <span style="background:#C0392B;color:#fff;border-radius:999px;padding:1px 8px;font-size:12px">${n}</span>` : '');
+    document.title = (n ? `(${n}) ` : '') + baseTitle;
+  }
+  window.waSeen = () => { if (latest != null) { s(SEEN, String(latest)); paint(); } };
+  function toast(n){
+    let t = document.getElementById('waToast');
+    if (!t) { t = document.createElement('div'); t.id = 'waToast';
+      t.style.cssText = 'position:fixed;bottom:16px;left:16px;right:16px;max-width:440px;margin:auto;background:#12324A;color:#fff;border-radius:14px;padding:12px 14px;z-index:9999;box-shadow:0 6px 24px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+      document.body.appendChild(t); }
+    const perm = ('Notification' in window && Notification.permission === 'default') ? '<button id="waToastN" style="min-height:40px;background:#fff;color:#12324A;border:0;border-radius:10px;padding:6px 12px">🔔 فعّل إشعارات المتصفح</button>' : '';
+    t.innerHTML = `<span style="flex:1;min-width:150px">💬 <b>${n}</b> رد جديد على واتساب الصيدلية</span><button id="waToastGo" style="min-height:40px;background:#12B5A0;color:#fff;border:0;border-radius:10px;padding:6px 14px">افتح</button>${perm}<button id="waToastX" style="min-height:40px;background:transparent;color:#fff;border:0;font-size:18px">✕</button>`;
+    t.style.display = 'flex'; clearTimeout(t._h); t._h = setTimeout(() => { t.style.display = 'none'; }, 20000);
+    document.getElementById('waToastX').onclick = () => { t.style.display = 'none'; };
+    document.getElementById('waToastGo').onclick = () => { t.style.display = 'none'; window.atab && window.atab(13); setTimeout(() => document.querySelector('#waRoot button[data-t="inbox"]')?.click(), 700); };
+    const nb = document.getElementById('waToastN'); if (nb) nb.onclick = () => Notification.requestPermission().then(() => { t.style.display = 'none'; });
+  }
+  async function poll(){
+    const key = g(K); if (busy || !key || !document.getElementById('at13')) return; busy = true;
+    try {
+      const r = await fetch(WORKER + '/inbox', { headers: { 'x-key': key } }); if (!r.ok) return;
+      const j = await r.json(); if (typeof j.cnt !== 'number') return;
+      latest = j.cnt;
+      if (!g(SEEN)) s(SEEN, String(latest));                                      // أول مرة على الجهاز ده: من دلوقتي
+      if (prev != null && latest > prev) {                                         // وصل رد جديد وانت فاتح الموقع
+        beep(); toast(unread());
+        if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+          try { new Notification('💬 رد جديد على واتساب الصيدلية', { body: `${unread()} رد جديد — افتح صندوق الردود`, tag: 'wa-inbox' }); } catch {} }
+        window.dispatchEvent(new Event('wa-inbox-new'));
+      }
+      prev = latest; paint();
+    } catch {} finally { busy = false; }
+  }
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#waRoot button[data-t="inbox"]')) setTimeout(() => window.waSeen(), 300); });
+  setTimeout(poll, 4000); setInterval(poll, 30000);
+})();
 
 async function loadDash(force){
   if (!DASH.periods.length || force){

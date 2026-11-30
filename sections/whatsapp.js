@@ -674,6 +674,7 @@ async function renderInbox(body) {
 /* ---------- الدخول ---------- */
 export async function mountWhatsApp(root) {
   ROOT = root; root.id = 'waRoot'; DB = getFirestore(getApp()); LOCAL = null; css(); shell(); stats(); render(); inboxBadge();
+  window.addEventListener('wa-inbox-new', () => { ST.evCache = null; inboxBadge(); if (ST.tab === 'inbox') render(true); });   // (30/11) وصل رد جديد وانت فاتح الموقع
 }
 // للتجربة المحلية من غير Firestore
 export function mountLocal(root, data) {
