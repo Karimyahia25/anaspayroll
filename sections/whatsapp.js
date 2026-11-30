@@ -21,7 +21,7 @@ const dm = s => { const m = String(s || '').match(/(\d{4})-(\d{2})-(\d{2})(?:[ T
 let ROOT, DB = null, LOCAL = null, LIST = null, CUST = null, PHONE_IX = null;
 let ST = { tab: 'list', soc: false, sel: new Set(), q: '', shown: 40, busy: false, res: {},
            open: { recent: false, hold: false, held: false, dis: false }, sentAt: null, sentT: 0,
-           draft: {}, evCache: null, evAt: 0, inboxAll: false };   // open = أقسام «اتشالوا/اتبعتلهم…» تفضل مفتوحة بعد أي إعادة رسم
+           draft: {}, evCache: null, evAt: 0, inboxAll: false, media: {} };   // open = أقسام «اتشالوا/اتبعتلهم…» تفضل مفتوحة بعد أي إعادة رسم
 
 /* ---------- الاسم في الرسالة (نفس قواعد wa_remind.first_name على السيرفر) ---------- */
 const TITLES = new Set(['ا', 'أ', 'د', 'م', 'ح', 'دكتور', 'دكتوره', 'دكتورة', 'مدام', 'استاذ', 'أستاذ', 'استاذة', 'أستاذة', 'الحاج', 'الحاجة', 'حاج', 'حاجة', 'سوشيال']);
@@ -536,6 +536,34 @@ async function inboxBadge() {                      // العدد اللي لسه
 }
 const agoTxt = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 60 ? `من ${m} دقيقة` : m < 1440 ? `من ${Math.round(m / 60)} ساعة` : `من ${Math.round(m / 1440)} يوم`; };
 
+/* (30/11) صور/صوت/ملفات العملاء: بتتسحب من ميتا (عن طريق الـ Worker) لما تدوس «اعرض» — مش بتتخزن في أي مكان. ميتا بتحتفظ بيها 30 يوم. */
+const MEDIA_AR = { image: ['📷', 'صورة'], sticker: ['🙂', 'ستيكر'], audio: ['🎤', 'رسالة صوتية'], video: ['🎬', 'فيديو'], document: ['📎', 'ملف'] };
+function mediaEl(u, ty, fname) {
+  if (ty === 'image' || ty === 'sticker') return `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="" style="max-width:100%;max-height:320px;border-radius:12px;display:block;margin-top:4px"></a>`;
+  if (ty === 'audio') return `<audio controls src="${u}" style="width:100%;margin-top:4px"></audio> <a class="wbtn" href="${u}" download="${esc(fname || 'voice')}" style="text-decoration:none;display:inline-flex;align-items:center">⬇️ تحميل</a>`;
+  if (ty === 'video') return `<video controls src="${u}" style="max-width:100%;max-height:320px;border-radius:12px;margin-top:4px"></video>`;
+  return `<a class="wbtn" href="${u}" download="${esc(fname || 'file')}" style="text-decoration:none;display:inline-flex;align-items:center;margin-top:4px">⬇️ تحميل ${esc(fname || 'الملف')}</a>`;
+}
+function msgLine(e) {
+  const when = `<span style="color:var(--muted)">${agoTxt(e.t)}:</span>`;
+  if (e.mid) {
+    const [ic, nm] = MEDIA_AR[e.type] || ['📎', 'ملف'], c = ST.media[e.mid];
+    return `<div>💬 ${when} ${ic} ${nm}${e.cap ? ` «${esc(e.cap)}»` : ''}
+      <div class="wmedia" data-type="${esc(e.type)}" data-fname="${esc(e.fname || '')}">${c ? mediaEl(c, e.type, e.fname) : `<button type="button" class="wbtn" data-media="${esc(e.mid)}">${ic} اعرض ${nm}</button>`}</div></div>`;
+  }
+  const txt = e.text && !e.text.startsWith('[') ? e.text : null;
+  return `<div>💬 ${when} ${txt ? `«${esc(txt)}»` : 'بعت صورة/ملف/صوت قبل التحديث — مش متاح هنا (اطلب منه يبعتها تاني)'}</div>`;
+}
+async function loadMedia(btn) {
+  const box = btn.closest('.wmedia'), mid = btn.dataset.media; btn.disabled = true; const old = btn.textContent; btn.textContent = '⏳…';
+  try {
+    const r = await fetch(WORKER + '/media/' + mid, { headers: { 'x-key': ls.get(KEY_LS) } });
+    if (!r.ok) throw new Error(r.status === 404 ? 'الملف مش متاح (ميتا بتحتفظ بيه 30 يوم بس)' : 'السيرفر رد ' + r.status);
+    const u = URL.createObjectURL(await r.blob()); ST.media[mid] = u;
+    box.innerHTML = mediaEl(u, box.dataset.type, box.dataset.fname);
+  } catch (e) { btn.disabled = false; btn.textContent = '⚠️ ' + e.message + ' — جرّب تاني'; setTimeout(() => { btn.textContent = old; }, 4000); }
+}
+
 async function renderInbox(body) {
   if (!ls.get(KEY_LS)) { body.innerHTML = '<div class="banner">حط مفتاح الإرسال الأول (فوق) علشان تشوف الردود.</div>'; return; }
   const [events, done] = await Promise.all([getEvents(), loadDone(), loadCust().catch(() => null)]);
@@ -552,7 +580,7 @@ async function renderInbox(body) {
       const greet = `السلام عليكم ${firstName(nm || '')} 👋\nمعاك صيدلية د/أنس نحيلة.`;
       return `<div class="wrow${t.answered ? '' : ' sel'}" data-n="${t.n}" style="display:block">
         <div class="wname">${esc(nm || ph)} ${nm ? `<span class="sub">· ${ph}</span>` : '<span class="tag">مش مسجل عندنا</span>'} ${t.answered ? '<span class="tag">اتردّ عليه ✅</span>' : ''}</div>
-        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(e => `<div>💬 <span style="color:var(--muted)">${agoTxt(e.t)}:</span> «${esc(e.text && !e.text.startsWith('[') ? e.text : 'بعت صورة/ملف/صوت (مش بيظهر هنا) — شوفه على واتساب')}»</div>`).join('')}</div>
+        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(msgLine).join('')}</div>
         <div class="sub" style="margin:6px 0">${open ? `🟢 نافذة الرد مفتوحة (باقي ~${left >= 1 ? Math.floor(left) + ' ساعة' : Math.max(1, Math.round(left * 60)) + ' دقيقة'})` : '🔴 خارج الـ 24 ساعة — الرد من الرقم الرسمي مش متاح'}</div>
         ${open ? `<textarea class="wq" data-draft="${t.n}" rows="2" placeholder="اكتب ردك (بيتبعت من الرقم الرسمي)…" style="width:100%;font-size:16px;border-radius:12px;padding:10px 12px;border:1px solid #d7dde0;background:var(--card);min-height:64px">${esc(ST.draft[t.n] || '')}</textarea>` : ''}
         <div class="wact">${open ? `<button type="button" class="wbtn" style="background:var(--navy);color:#fff;border:0" data-reply="${t.n}">📤 ابعت</button>` : ''}
@@ -562,6 +590,7 @@ async function renderInbox(body) {
     }).join('') || '<p class="sub">مفيش ردود لسه محدش رد عليها 🎉</p>'}</div>`;
   $('#waInAll', body).onchange = e => { ST.inboxAll = e.target.checked; render(true); };
   body.querySelectorAll('textarea[data-draft]').forEach(ta => ta.oninput = () => { ST.draft[ta.dataset.draft] = ta.value; });
+  body.querySelectorAll('button[data-media]').forEach(b => b.onclick = () => loadMedia(b));
   body.querySelectorAll('button[data-done]').forEach(b => b.onclick = async () => {
     const n = b.dataset.done; DONE[n] = Date.now(); b.disabled = true; b.textContent = '⏳…';
     try { await saveDone(); } catch (e) { delete DONE[n]; alert('مقدرتش أحفظ: ' + (e.code || e.message)); }
