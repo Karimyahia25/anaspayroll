@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b8577">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ردود واتساب">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/wa-192.png">
+<link rel="apple-touch-icon" href="icons/wa-apple-180.png">
+<title>ردود واتساب — صيدلية د. أنس نحيلة</title>
+<style>
+:root{--green:#0B8577;--navy:#12324A;--card:#fff;--muted:#5b6b73;--paper:#f5f6f1;--green-soft:#e6f4f1;--red:#C0392B}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:"IBM Plex Sans Arabic",Tahoma,Arial,sans-serif;background:var(--paper);color:#14232b;min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.wrap{max-width:640px;margin:0 auto;padding:14px 14px 60px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;border-radius:16px;padding:12px 14px;box-shadow:0 2px 10px rgba(15,23,42,.08);margin-bottom:12px}
+.top h1{font-size:18px;margin:0}.top small{color:var(--muted)}
+.top img{width:40px;height:40px;border-radius:10px}
+.ghost{background:#e2e8f0;color:#0f172a;border:0;border-radius:12px;min-height:44px;padding:0 16px;font:inherit;font-weight:700;cursor:pointer}
+.card{background:#fff;border-radius:16px;padding:18px;box-shadow:0 2px 10px rgba(15,23,42,.08)}
+label.l{display:block;font-weight:700;font-size:14px;margin:12px 0 6px}
+input.f{width:100%;font:inherit;font-size:17px;padding:12px;border:1px solid #cbd5e1;border-radius:12px;min-height:48px}
+.go{width:100%;margin-top:16px;min-height:54px;border:0;border-radius:14px;background:var(--green);color:#fff;font:inherit;font-size:18px;font-weight:800;cursor:pointer}
+.err{color:#dc2626;font-weight:700;font-size:14px;margin-top:10px;min-height:18px}
+.hide{display:none!important}
+.boot{text-align:center;color:var(--muted);padding:60px 0}
+.sub{color:var(--muted)}.banner{background:#FFF8E5;border-radius:12px;padding:12px;margin:8px 0}.banner.bad{background:#FDECEC}
+#push{background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:12px;box-shadow:0 1px 4px rgba(15,23,42,.06);font-size:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#push button{min-height:44px;border:0;border-radius:12px;padding:0 14px;font:inherit;font-weight:700;cursor:pointer;background:var(--green);color:#fff}
+#push button.alt{background:#e2e8f0;color:#0f172a}
+button{font-family:inherit}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="boot" class="boot">⏳ جاري التحميل…</div>
+
+  <div id="login" class="hide">
+    <div class="top"><div><h1>💬 ردود واتساب</h1><small>صيدلية د. أنس نحيلة</small></div><img src="icons/wa-192.png" alt=""></div>
+    <div class="card">
+      <label class="l" for="u">اسم الدخول</label><input class="f" id="u" dir="ltr" autocapitalize="none" autocomplete="username" spellcheck="false">
+      <label class="l" for="p">الرقم السري</label><input class="f" id="p" type="password" dir="ltr" autocomplete="current-password">
+      <button class="go" id="lb">دخول</button>
+      <div class="err" id="le"></div>
+    </div>
+  </div>
+
+  <div id="app" class="hide">
+    <div class="top"><div><h1>💬 ردود واتساب</h1><small>صيدلية د. أنس نحيلة</small></div><button class="ghost" id="out">خروج</button></div>
+    <div id="push"></div>
+    <div id="waRoot"></div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// نفس مشروع المرتبات (pharmacy-payroll) — مفتاح الويب عام بطبيعته، والحماية في قواعد Firestore
+const CFG = { apiKey: "AIzaSyCRumjMVIdmhgkQdFU35a4EDineIIjgfWE", authDomain: "pharmacy-payroll.firebaseapp.com", projectId: "pharmacy-payroll",
+  storageBucket: "pharmacy-payroll.firebasestorage.app", messagingSenderId: "7198071549", appId: "1:7198071549:web:5068830994e6b073747c94" };
+const DOMAIN = "anaspharmacy.com", WORKER = "https://anas-wa.anasnehila.workers.dev", KEY_LS = "wa_admin_key";
+const $ = id => document.getElementById(id);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ls = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } } };
+const app = initializeApp(CFG), auth = getAuth(app), db = getFirestore(app);
+const show = id => ['boot', 'login', 'app'].forEach(x => $(x).classList.toggle('hide', x !== id));
+
+$('lb').onclick = async () => {
+  const u = $('u').value.trim().toLowerCase(), p = $('p').value; $('le').textContent = '';
+  if (!u || !p) { $('le').textContent = 'اكتب اسم الدخول والرقم السري'; return; }
+  $('lb').disabled = true;
+  try { await signInWithEmailAndPassword(auth, `${u}@${DOMAIN}`, p); }
+  catch (e) { $('le').textContent = e.code === 'auth/network-request-failed' ? 'مفيش نت' : 'اسم الدخول أو الرقم السري غلط'; }
+  $('lb').disabled = false;
+};
+$('p').addEventListener('keydown', e => { if (e.key === 'Enter') $('lb').click(); });
+$('out').onclick = () => signOut(auth);
+
+/* ---------- التنبيهات على الجهاز (Web Push) ---------- */
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = (s + p).replace(/-/g, '+').replace(/_/g, '/'), r = atob(b); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+async function workerPost(path, body) {
+  const r = await fetch(WORKER + path, { method: 'POST', headers: { 'x-key': ls.get(KEY_LS), 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  if (r.status === 403) throw new Error('مفتاح الإرسال غلط أو مش موجود — الصقه في خانة «مفتاح الإرسال» تحت');
+  if (!r.ok) throw new Error('السيرفر رد ' + r.status);
+  return r.json();
+}
+async function pushUi() {
+  const box = $('push'); if (!box) return;
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    box.innerHTML = ios && !standalone
+      ? '📲 <b>على الآيفون:</b> اضغط زرار المشاركة في سفاري ← «إضافة إلى الشاشة الرئيسية»، وافتح التطبيق من الأيقونة — بعدها يظهر زرار التنبيهات هنا.'
+      : '⚠️ المتصفح ده مش بيدعم التنبيهات. جرّب Chrome على أندرويد.';
+    return;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (Notification.permission === 'denied') { box.innerHTML = '🔕 التنبيهات متقفلة للتطبيق ده من إعدادات الجهاز — افتح إعدادات الموقع/التطبيق واسمح بالإشعارات.'; return; }
+  if (sub && Notification.permission === 'granted') {
+    try { await workerPost('/push/subscribe', { sub: sub.toJSON() }); } catch (e) { /* لو المفتاح لسه مش ملصوق مش مشكلة هنا */ }
+    box.innerHTML = '🔔 <b>التنبيهات شغالة على الجهاز ده</b> <button class="alt" id="pTest">جرّب تنبيه</button> <button class="alt" id="pOff">إيقاف</button> <span class="sub" id="pMsg"></span>';
+    $('pTest').onclick = async () => { $('pMsg').textContent = '⏳…'; try { const j = await workerPost('/push/test'); $('pMsg').textContent = j.sent ? `✅ اتبعت لـ ${j.sent} جهاز — المفروض يوصلك دلوقتي` : '⚠️ مفيش جهاز مسجّل'; } catch (e) { $('pMsg').textContent = '⚠️ ' + e.message; } };
+    $('pOff').onclick = async () => { await sub.unsubscribe().catch(() => { }); try { await workerPost('/push/unsubscribe', { endpoint: sub.endpoint }); } catch (e) { } pushUi(); };
+    return;
+  }
+  box.innerHTML = '🔔 <button id="pOn">فعّل تنبيهات الجهاز</button> <span class="sub">علشان يوصلك إشعار أول ما عميل يرد — حتى والتطبيق مقفول</span> <span id="pMsg"></span>';
+  $('pOn').onclick = async () => {
+    const msg = $('pMsg'); msg.textContent = '⏳…';
+    try {
+      if (!ls.get(KEY_LS)) throw new Error('الصق مفتاح الإرسال في الخانة اللي تحت الأول، وبعدين ارجع دوس هنا');
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error('ماوافقتش على الإشعارات');
+      const k = await (await fetch(WORKER + '/push/key')).json();
+      if (!k.pub) throw new Error('السيرفر مش جاهز للتنبيهات لسه');
+      const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(k.pub) });
+      await workerPost('/push/subscribe', { sub: s.toJSON() });
+      pushUi();
+    } catch (e) { msg.textContent = '⚠️ ' + e.message; }
+  };
+}
+
+let MOUNTED = false;
+onAuthStateChanged(auth, async user => {
+  if (!user) { MOUNTED = false; $('p').value = ''; show('login'); return; }
+  let admin = false;
+  try { admin = (await getDoc(doc(db, 'admins', user.uid))).exists(); } catch (e) { }
+  if (!admin) { await signOut(auth); show('login'); $('le').textContent = 'الصفحة دي للمدير بس.'; return; }
+  if (MOUNTED) return; MOUNTED = true;
+  show('app');
+  try {
+    const m = await import('../sections/whatsapp.js?v=15');
+    await m.mountWhatsApp($('waRoot'), { startTab: 'inbox' });
+  } catch (e) { $('waRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل الشاشة: ${esc(e.code || e.message)}</div>`; }
+  pushUi().catch(() => { });
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => { });
+  navigator.serviceWorker.addEventListener('message', e => {                 // push وصل والتطبيق مفتوح ← الصندوق يتحدّث؛ دوسة على الإشعار ← يفتح الصندوق
+    if (e.data?.type === 'wa-inbox-new') window.dispatchEvent(new Event('wa-inbox-new'));
+    if (e.data?.type === 'wa-open-inbox') document.querySelector('#waRoot button[data-t="inbox"]')?.click();
+  });
+}
+</script>
+</body>
+</html>
