@@ -64,7 +64,8 @@ import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10
 // نفس مشروع المرتبات (pharmacy-payroll) — مفتاح الويب عام بطبيعته، والحماية في قواعد Firestore
 const CFG = { apiKey: "AIzaSyCRumjMVIdmhgkQdFU35a4EDineIIjgfWE", authDomain: "pharmacy-payroll.firebaseapp.com", projectId: "pharmacy-payroll",
   storageBucket: "pharmacy-payroll.firebasestorage.app", messagingSenderId: "7198071549", appId: "1:7198071549:web:5068830994e6b073747c94" };
-const DOMAIN = "anaspharmacy.com", WORKER = "https://anas-wa.anasnehila.workers.dev", KEY_LS = "wa_admin_key";
+const DOMAIN = "anaspharmacy.com", WORKER = "https://anas-wa.anasnehila.workers.dev";
+let KEY_LS = "wa_admin_key", STAFF = false;
 const $ = id => document.getElementById(id);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ls = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } } };
@@ -129,14 +130,22 @@ async function pushUi() {
 let MOUNTED = false;
 onAuthStateChanged(auth, async user => {
   if (!user) { MOUNTED = false; $('p').value = ''; show('login'); return; }
-  let admin = false;
+  let admin = false, dev = false;
   try { admin = (await getDoc(doc(db, 'admins', user.uid))).exists(); } catch (e) { }
-  if (!admin) { await signOut(auth); show('login'); $('le').textContent = 'الصفحة دي للمدير بس.'; return; }
+  if (!admin) { try { dev = (await getDoc(doc(db, 'crmdevs', user.uid))).exists(); } catch (e) { } }        // يوزر الموظفين المشترك (crm)
+  if (!admin && !dev) { await signOut(auth); show('login'); $('le').textContent = 'الحساب ده مش مصرّح له بالصفحة دي.'; return; }
   if (MOUNTED) return; MOUNTED = true;
+  STAFF = !admin;
+  if (STAFF) {                                                      // وضع الموظف: المفتاح المحدود بيتجاب من Firestore (الأدمن هو اللي ولّده) — محدش بيلزق حاجة
+    KEY_LS = 'wa_staff_key';
+    try { const d = await getDoc(doc(db, 'crm', 'wa_staff')); if (d.exists() && d.data().k) localStorage.setItem(KEY_LS, d.data().k); else localStorage.removeItem(KEY_LS); } catch (e) { }
+    if (!ls.get(KEY_LS)) { show('app'); $('push').classList.add('hide'); $('waRoot').innerHTML = '<div class="banner">وضع الموظفين لسه ما اتفعّلش. اطلب من المدير يفعّله (من تبويب الواتساب ← «👥 وضع الموظفين»).</div>'; MOUNTED = false; return; }
+    document.querySelector('#app .top small').textContent = 'وضع الموظف — صيدلية د. أنس نحيلة';
+  }
   show('app');
   try {
-    const m = await import('../sections/whatsapp.js?v=15');
-    await m.mountWhatsApp($('waRoot'), { startTab: 'inbox' });
+    const m = await import('../sections/whatsapp.js?v=16');
+    await m.mountWhatsApp($('waRoot'), STAFF ? { startTab: 'inbox', mode: 'staff', keyLs: 'wa_staff_key' } : { startTab: 'inbox' });
   } catch (e) { $('waRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل الشاشة: ${esc(e.code || e.message)}</div>`; }
   pushUi().catch(() => { });
 });

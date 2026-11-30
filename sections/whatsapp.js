@@ -8,7 +8,8 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
 import { getDoc } from "./rc.js?v=1";
 
 const WORKER = 'https://anas-wa.anasnehila.workers.dev';
-const KEY_LS = 'wa_admin_key';
+let KEY_LS = 'wa_admin_key';
+let MODE = 'admin';        // (30/11) 'staff' = وضع الموظف: رد وعرض بس (يوزر crm المشترك) — المنع الحقيقي في الـ Worker، الواجهة بس بتخبّي
 const $ = (s, r = document) => r.querySelector(s);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const N = n => (n == null || isNaN(n)) ? '—' : Math.round(n).toLocaleString('en-US');
@@ -187,6 +188,20 @@ function css() {
 
 /* ---------- الهيكل ---------- */
 function shell() {
+  if (MODE === 'staff') {
+    ROOT.innerHTML = `
+  <div class="card">
+    <div class="wtop"><h2 style="margin:0">💬 ردود واتساب الصيدلية</h2></div>
+    <p class="sub" style="margin:0 0 8px">وضع الموظف: ردّ على العملاء وشوف بياناتهم ومشترياتهم. الرد بيتبعت من الرقم الرسمي ولازم يكون خلال 24 ساعة من آخر رسالة منه.</p>
+    <div class="wtabs">
+      <button data-t="inbox">💬 صندوق الردود<span id="waInboxN"></span></button>
+      <button data-t="search">🔎 بحث عن عميل</button>
+    </div>
+    <div id="waBody"></div>
+  </div>`;
+    ROOT.querySelectorAll('.wtabs button').forEach(b => b.onclick = () => { ST.tab = b.dataset.t; render(); });
+    return;
+  }
   ROOT.innerHTML = `
   <div class="card">
     <div class="wtop">
@@ -208,10 +223,32 @@ function shell() {
   keyBox();
 }
 
+/* (30/11، طلبه) وضع الموظف: يوزر واحد مشترك (crm) على كمبيوتر الصيدلية — الأدمن بيولّد مفتاح محدود (رد وعرض بس) من هنا وبيتحفظ في crm/wa_staff
+   فالتطبيق بياخده تلقائي بعد دخول الموظف. التجديد بيبطّل القديم فوراً. */
+async function staffKeyBox() {
+  const el = $('#waStaff', ROOT); if (!el || MODE === 'staff') return;
+  let st = null; try { const d = await getDoc(doc(DB, 'crm', 'wa_staff')); if (d.exists()) st = d.data(); } catch { /* مفيش صلاحية/مفيش مستند */ }
+  el.innerHTML = `<details style="margin:4px 0 8px"><summary class="sub" style="cursor:pointer;min-height:36px;display:flex;align-items:center">👥 وضع الموظفين (يوزر crm على كمبيوتر الصيدلية) — ${st ? `✅ مفعّل (اتحدّث ${esc(dm(new Date(st.at || 0).toISOString().slice(0, 10)))})` : '⚪ لسه مش مفعّل'}</summary>
+    <p class="sub" style="font-size:12px;margin:6px 0">الموظفين يدخلوا بيوزر <b>crm</b> المشترك على <b>karimyahia25.github.io/anaspayroll/wa/</b> ويردّوا على العملاء ويشوفوا بياناتهم، <b>من غير</b> إرسال تذكيرات ولا إحصائيات ولا إعدادات.
+      الزرار بيولّد مفتاح محدود جديد (القديم بيبطل فوراً) وبينشره للتطبيق لوحده — محدش بيلزق حاجة.</p>
+    <button type="button" class="wbtn" id="waStaffGen">${st ? '🔄 جدّد مفتاح الموظفين' : '✅ فعّل وضع الموظفين'}</button> <span class="sub" id="waStaffMsg"></span></details>`;
+  $('#waStaffGen', ROOT).onclick = async () => {
+    const m = $('#waStaffMsg', ROOT); m.textContent = '⏳…';
+    try {
+      const j = await api('/staff-key', { method: 'POST', body: '{}' });
+      if (!j.ok || !j.key) throw new Error('السيرفر مردّش بمفتاح');
+      await setDoc(doc(DB, 'crm', 'wa_staff'), { k: j.key, at: Date.now() });
+      m.textContent = '✅ اتفعّل — الموظفين يقدروا يدخلوا دلوقتي'; staffKeyBox();
+    } catch (e) { m.textContent = '⚠️ ' + (e.code || e.message); }
+  };
+}
+
 function keyBox() {
   const box = $('#waKey', ROOT);
+  if (MODE === 'staff') { box.innerHTML = ''; return; }
   if (ls.get(KEY_LS)) { box.innerHTML = `<p class="sub" style="font-size:12px">🔑 مفتاح الإرسال محفوظ على الجهاز ده · <a href="#" id="waKeyOff">شيله</a></p>`;
     $('#waKeyOff', ROOT).onclick = e => { e.preventDefault(); if (confirm('أشيل مفتاح الإرسال من الجهاز ده؟')) { ls.set(KEY_LS, ''); keyBox(); stats(); } };
+    box.insertAdjacentHTML('beforeend', '<div id="waStaff"></div>'); staffKeyBox();
     return; }
   box.innerHTML = `<div class="banner">🔑 علشان تبعت وتشوف الردود من الجهاز ده: الصق <b>مفتاح الإرسال</b> (من ملف admin_key.txt على اللابتوب) مرة واحدة.
     <div style="display:flex;gap:8px;margin-top:8px"><input id="waKeyIn" type="password" class="wq" placeholder="مفتاح الإرسال" autocomplete="off"><button id="waKeySave">حفظ</button></div></div>`;
@@ -224,7 +261,7 @@ function keyBox() {
 }
 
 async function stats() {
-  const el = $('#waStat', ROOT); if (!el) return;
+  const el = $('#waStat', ROOT); if (!el || MODE === 'staff') return;
   if (!ls.get(KEY_LS)) { el.innerHTML = ''; return; }
   try {
     const [s, h] = await Promise.all([api('/stats'), api('/health').catch(() => null)]);
@@ -239,6 +276,7 @@ async function stats() {
 
 /* ---------- العرض ---------- */
 async function render(quiet) {                    // quiet = إعادة رسم من غير «جاري التحميل» ومن غير ما الصفحة تقفز لفوق
+  if (MODE === 'staff' && ST.tab !== 'inbox' && ST.tab !== 'search') ST.tab = 'inbox';
   ROOT.querySelectorAll('.wtabs button').forEach(b => b.classList.toggle('on', b.dataset.t === ST.tab));
   const body = $('#waBody', ROOT);
   const y = window.scrollY;
@@ -388,9 +426,10 @@ async function sendMany(list) {
 }
 
 async function renderSearch(body) {
+  const staff = MODE === 'staff';
   body.innerHTML = `<input class="wq" id="waQ" placeholder="اكتب اسم العميل أو رقم موبايله" value="${esc(ST.q)}" autocomplete="off">
     <p class="sub" id="waQInfo">بيدوّر في كل العملاء المسجلين اللي اشتروا من 2024.</p><div id="waQRes"></div>
-    <div class="wrow" style="display:block;margin-top:14px">
+    ${staff ? '' : `<div class="wrow" style="display:block;margin-top:14px">
       <div class="wname">📲 رقم مش مسجل عندنا (انت عارفه ووافق)</div>
       <p class="sub" style="font-size:12px;margin:4px 0 8px">بيتبعتله رسالة تعريف: «معاك صيدلية د/أنس نحيلة… فاتحين 24 ساعة ونوصلك لحد باب بيتك» + زراير اطلب / اسأل / وقف. ابعت بس لحد وافق إنك تبعتله — لو حد عمل بلوك جودة الرقم بتقع.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -399,8 +438,8 @@ async function renderSearch(body) {
         <button id="waNewGo">📤 ابعت رسالة التعريف</button>
       </div>
       <div class="res" id="waNewRes"></div>
-    </div>`;
-  $('#waNewGo', body).onclick = async () => {
+    </div>`}`;
+  if (!staff) $('#waNewGo', body).onclick = async () => {
     const ph = digits($('#waNewPh', body).value), nm = $('#waNewNm', body).value.trim(), out = $('#waNewRes', body);
     if (!/^01[0125]\d{8}$/.test(ph)) { out.textContent = '⚠️ الموبايل لازم 11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015'; return; }
     if (!nm) { out.textContent = '⚠️ اكتب الاسم'; return; }
@@ -442,12 +481,14 @@ async function search() {
     return `<div class="wrow"><div class="wmain">
       <div class="wname">${esc(String(c[0]).replace(/\*/g, ''))}</div>
       <div class="wsub">📱 ${esc((c[1] || []).join(' / ') || 'مفيش موبايل')} · آخر زيارة ${esc(dm(c[2]) || '—')}${c[3] ? ' · عميل توصيل' : ''}${c[4] ? ' · 📍 ' + esc(c[4]) : ''} · الكود ${id}</div>
-      ${ph ? `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+      <div class="wact"><button type="button" class="wbtn" data-prof="${id}">🪪 ملف العميل</button></div>
+      ${ph && MODE !== 'staff' ? `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
         <span class="sub">الاسم في الرسالة:</span><input class="msgname" data-n="${id}" value="${esc(nm)}">
         <button data-s="${id}">📤 ابعت تذكير</button></div>` : ''}
       ${res ? `<div class="res">${esc(res)}</div>` : ''}
     </div></div>`;
   }).join('');
+  out.querySelectorAll('button[data-prof]').forEach(b => b.onclick = () => openProfile(b.dataset.prof));
   out.querySelectorAll('button[data-s]').forEach(b => b.onclick = () => {
     const id = b.dataset.s, c = CUST[id], name = $(`input[data-n="${id}"]`, out).value.trim() || 'يا فندم';
     const d = (dm(c[2]) || '').split(' ')[0];   // آخر زيارة d/m — للقالب الجديد
@@ -519,20 +560,63 @@ async function renderEvents(body) {
       : `<div class="ev"><div class="t">${tm(e.t)}</div><div>📤 تذكير لـ ${esc(who(e.to))} «${esc(e.name)}» — ${esc(ST_AR[st[e.id] && st[e.id].status] || '✓ اتبعت')}${st[e.id] && (st[e.id].err || st[e.id].ecode) ? ` (${esc(ECODE[st[e.id].ecode] || st[e.id].err)})` : ''}${bought[e.id || e.t] ? ` · <b style="color:#0B6E66">🛒 اشترى بـ ${N(bought[e.id || e.t])} ج</b>` : ''}</div></div>`).join('') || '<p class="sub">لسه مفيش حاجة.</p>'}`;
 }
 
+/* ---------- 🪪 ملف العميل (30/11، طلبه): بياناته ومشترياته للموظف وهو بيرد ----------
+   من نفس بيانات «بحث بصنف» (crm_hist: كل مشترياته من 2024) + آخر 90 يوم بالفلوس (crm/visits) + عنوانه وأرقامه. بيتحمّل مرة واحدة أول ما حد يفتح ملف (~3 ميجا). */
+let HIST = null;
+async function loadHistFull() {
+  if (HIST) return HIST;
+  if (LOCAL) return (HIST = LOCAL.hist || { buys: [], items: {} });
+  const m = await getDoc(doc(DB, 'crm_hist', 'meta'));
+  if (!m.exists()) return (HIST = { buys: [], items: {} });
+  const k = JSON.parse(m.data().d), buys = [];
+  for (let i = 0; i < k.buys; i++) { const c = await getDoc(doc(DB, 'crm_hist', 'buys_' + i)); buys.push(...JSON.parse(c.data().d)); }
+  const it = await getDoc(doc(DB, 'crm_hist', 'items'));
+  return (HIST = { buys, items: JSON.parse(it.data().d) });
+}
+async function openProfile(id) {
+  ROOT.querySelectorAll('.profOv').forEach(x => x.remove());
+  const ov = document.createElement('div'); ov.className = 'profOv';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:95;display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow:auto';
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  ov.innerHTML = '<div class="card" style="max-width:720px;width:100%;margin-top:12px;background:var(--card);border-radius:16px;padding:16px"><p class="sub">جاري تحميل ملف العميل…</p></div>';
+  ROOT.appendChild(ov);
+  const box = ov.firstChild, close = () => ov.remove();
+  try { await Promise.all([loadCust(), loadVisits().catch(() => ({})), loadHistFull()]); }
+  catch (e) { box.innerHTML = `<div class="banner bad">مقدرتش أحمّل: ${esc(e.code || e.message)}</div><button class="wbtn" id="pfX">إغلاق</button>`; $('#pfX', box).onclick = close; return; }
+  const c = (CUST || {})[id] || ['', [], null, false, '', ''], name = String(c[0] || id).replace(/\*/g, '');
+  const vis = ((VIS || {})[String(id)] || []).slice().sort((a, b) => b[0].localeCompare(a[0])), vTot = vis.reduce((a, x) => a + x[1], 0);
+  const buys = (HIST.buys || []).filter(b => String(b[0]) === String(id)).map(b => ({ n: String(HIST.items[b[1]] || '').trim(), times: b[2], last: String(b[3]).slice(0, 10) }))
+    .filter(x => x.n).sort((a, b) => b.last.localeCompare(a.last));
+  const addr = [c[4], c[5]].filter(Boolean).join(' — ');
+  const draw = () => {
+    const rows = ov._all ? buys : buys.slice(0, 25);
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><h3 style="margin:0">🪪 ${esc(name)}</h3>${c[3] ? '<span class="tag">عميل توصيل</span>' : ''}</div><button type="button" class="wbtn" id="pfX">✕ إغلاق</button></div>
+      <div class="wsub" style="margin-top:8px">${(c[1] || []).length ? c[1].map(p => `<a href="tel:${esc(p)}" style="margin-inline-end:10px">📱 ${esc(p)}</a>`).join('') : 'مفيش رقم متسجل'}</div>
+      ${addr ? `<div class="wsub">📍 ${esc(addr)}</div>` : '<div class="wsub">📍 عنوان مش متسجل</div>'}
+      ${c[2] ? `<div class="wsub">🛒 آخر زيارة للصيدلية: ${esc(dm(c[2]))} (${agoTxt(new Date(c[2]).getTime())})</div>` : ''}
+      <h4 style="margin:14px 0 6px">🧾 آخر 90 يوم (${vis.length} فاتورة — ${N(vTot)} ج)</h4>
+      ${vis.length ? `<table style="width:100%;border-collapse:collapse;font-size:14px">${vis.slice(0, 12).map(x => `<tr><td style="padding:4px 0">${esc(dm(x[0]))}</td><td style="padding:4px 0">${N(x[1])} ج</td></tr>`).join('')}</table>${vis.length > 12 ? `<div class="sub">+ ${vis.length - 12} أقدم</div>` : ''}` : '<div class="sub">مفيش فواتير في آخر 90 يوم.</div>'}
+      <h4 style="margin:14px 0 6px">💊 الأصناف اللي اشتراها (${buys.length}) — من أول 2024</h4>
+      ${buys.length ? `<table style="width:100%;border-collapse:collapse;font-size:14px">${rows.map(x => `<tr><td style="padding:4px 0">${esc(x.n)}</td><td style="padding:4px 8px">${x.times === 1 ? 'مرة' : x.times === 2 ? 'مرتين' : x.times + ' مرات'}</td><td style="padding:4px 0;color:var(--muted)">${esc(dm(x.last))}</td></tr>`).join('')}</table>${buys.length > 25 && !ov._all ? '<button type="button" class="wbtn" id="pfAll" style="margin-top:6px">عرض كل الأصناف</button>' : ''}` : '<div class="sub">مفيش مشتريات متسجلة.</div>'}`;
+    $('#pfX', box).onclick = close;
+    if ($('#pfAll', box)) $('#pfAll', box).onclick = () => { ov._all = true; draw(); };
+  };
+  draw();
+}
+
 /* ---------- (30/11، طلبه) صندوق الردود: العملاء اللي كتبوا على الرقم الرسمي ولسه محدش رد عليهم ----------
    مصدر الردود = سجل الـ Worker (/events، 30 يوم). «اتردّ عليه» = رديت من هنا (حدث kind=reply) أو داس «تم الرد» (crm/wa_done، الأدمن بيكتبه).
    الرد الحر ممكن بس لو آخر رسالة من العميل أقل من 24 ساعة (قاعدة ميتا) — غير كده زرار «افتح على 012». */
 let DONE = null;
-async function loadDone() {
-  if (DONE) return DONE;
-  if (LOCAL) return (DONE = LOCAL.done || {});
-  const d = await getDoc(doc(DB, 'crm', 'wa_done'));
-  return (DONE = d.exists() ? JSON.parse(d.data().d) : {});
+async function loadDone() {                        // (30/11) «تم الرد» بقى على الـ Worker (KV) علشان الموظفين والأدمن يشوفوا نفس الحاجة؛ والأدمن بيدمج القديم من Firestore
+  if (LOCAL) return (DONE = DONE || LOCAL.done || {});
+  let d = {}; try { d = (await api('/done')).done || {}; } catch { d = DONE || {}; }
+  if (MODE !== 'staff') { try { const f = await getDoc(doc(DB, 'crm', 'wa_done')); if (f.exists()) { const old = JSON.parse(f.data().d); for (const k of Object.keys(old)) if (!d[k] || d[k] < old[k]) d[k] = old[k]; } } catch { /* مش مهم */ } }
+  return (DONE = d);
 }
-async function saveDone() {
-  const cut = Date.now() - 60 * 86400e3;
-  for (const k of Object.keys(DONE)) if (DONE[k] < cut) delete DONE[k];
-  if (!LOCAL) await setDoc(doc(DB, 'crm', 'wa_done'), { d: JSON.stringify(DONE) });
+async function saveDone(n) {
+  if (LOCAL) return;
+  await api('/done', { method: 'POST', body: JSON.stringify({ n: String(n), t: DONE[n] }) });
 }
 async function getEvents(force) {                  // كاش دقيقة — كل طلب events = list على KV (الحصة المجانية 1000 في اليوم)
   if (!force && ST.evCache && Date.now() - ST.evAt < 60000) return ST.evCache;
@@ -639,12 +723,12 @@ async function renderInbox(body) {
       const greet = `السلام عليكم ${firstName(nm || '')} 👋\nمعاك صيدلية د/أنس نحيلة.`;
       return `<div class="wrow${t.answered ? '' : ' sel'}" data-n="${t.n}" style="display:block">
         <div class="wname">${esc(nm || ph)} ${nm ? `<span class="sub">· ${ph}</span>` : '<span class="tag">مش مسجل عندنا</span>'} ${t.answered ? '<span class="tag">اتردّ عليه ✅</span>' : ''}</div>
-        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(msgLine).join('')}${t.outs.slice(-2).map(e => `<div>↩️ <span style="color:var(--muted)">${agoTxt(e.t)}:</span> رديت «${esc(e.text || '')}»</div>`).join('')}</div>
+        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(msgLine).join('')}${t.outs.slice(-2).map(e => `<div>↩️ <span style="color:var(--muted)">${agoTxt(e.t)}:</span> ${e.by === 'staff' ? 'رد موظف' : 'رديت'} «${esc(e.text || '')}»</div>`).join('')}</div>
         <div class="sub" style="font-size:12px;margin-top:2px">${hist(t.n)}</div>
         <div class="sub" style="margin:6px 0">${open ? `🟢 نافذة الرد مفتوحة (باقي ~${left >= 1 ? Math.floor(left) + ' ساعة' : Math.max(1, Math.round(left * 60)) + ' دقيقة'})` : '🔴 خارج الـ 24 ساعة — الرد من الرقم الرسمي مش متاح'}</div>
         ${open ? `<div class="wact" style="margin:0 0 6px">${CANNED.map((c, i) => `<button type="button" class="wbtn" style="min-height:34px;font-size:12px" data-canned="${i}" data-for="${t.n}">${esc(c.length > 22 ? c.slice(0, 22) + '…' : c)}</button>`).join('')}</div>` : ''}
         ${open ? `<textarea class="wq" data-draft="${t.n}" rows="2" placeholder="اكتب ردك (بيتبعت من الرقم الرسمي)…" style="width:100%;font-size:16px;border-radius:12px;padding:10px 12px;border:1px solid #d7dde0;background:var(--card);min-height:64px">${esc(ST.draft[t.n] || '')}</textarea>` : ''}
-        <div class="wact">${open ? `<button type="button" class="wbtn" style="background:var(--navy);color:#fff;border:0" data-reply="${t.n}">📤 ابعت</button>` : ''}
+        <div class="wact">${PHONE_IX && PHONE_IX[t.n] ? `<button type="button" class="wbtn" data-prof="${esc(PHONE_IX[t.n].id)}">🪪 ملف العميل</button>` : ''}${open ? `<button type="button" class="wbtn" style="background:var(--navy);color:#fff;border:0" data-reply="${t.n}">📤 ابعت</button>` : ''}
           <a class="wbtn" style="text-decoration:none;display:inline-flex;align-items:center" target="_blank" rel="noopener" href="https://wa.me/${t.n}?text=${encodeURIComponent(greet)}">📱 افتح على 012</a>
           ${t.answered ? '' : `<button type="button" class="wbtn" data-done="${t.n}">✅ تم الرد</button>`}</div>
         <div class="res" data-res="${t.n}">${esc(ST.res['r' + t.n] || '')}</div></div>`;
@@ -652,12 +736,13 @@ async function renderInbox(body) {
   $('#waInAll', body).onchange = e => { ST.inboxAll = e.target.checked; render(true); };
   body.querySelectorAll('textarea[data-draft]').forEach(ta => ta.oninput = () => { ST.draft[ta.dataset.draft] = ta.value; });
   body.querySelectorAll('button[data-media]').forEach(b => b.onclick = () => loadMedia(b));
+  body.querySelectorAll('button[data-prof]').forEach(b => b.onclick = () => openProfile(b.dataset.prof));
   body.querySelectorAll('button[data-canned]').forEach(b => b.onclick = () => {                  // رد جاهز ← مربع الكتابة (تعدّله وتبعت)
     const n = b.dataset.for, ta = body.querySelector(`textarea[data-draft="${n}"]`), c = CANNED[+b.dataset.canned];
     ST.draft[n] = ST.draft[n] ? ST.draft[n] + '\n' + c : c; if (ta) { ta.value = ST.draft[n]; ta.focus(); } });
   body.querySelectorAll('button[data-done]').forEach(b => b.onclick = async () => {
     const n = b.dataset.done; DONE[n] = Date.now(); b.disabled = true; b.textContent = '⏳…';
-    try { await saveDone(); } catch (e) { delete DONE[n]; alert('مقدرتش أحفظ: ' + (e.code || e.message)); }
+    try { await saveDone(n); } catch (e) { delete DONE[n]; alert('مقدرتش أحفظ: ' + (e.code || e.message)); }
     inboxBadge(); render(true); });
   body.querySelectorAll('button[data-reply]').forEach(b => b.onclick = async () => {
     const n = b.dataset.reply, text = (ST.draft[n] || '').trim();
@@ -665,7 +750,7 @@ async function renderInbox(body) {
     b.disabled = true; b.textContent = '⏳…';
     try {
       const j = await api('/reply', { method: 'POST', body: JSON.stringify({ to: n, text }) });
-      if (j.ok) { delete ST.draft[n]; ST.res['r' + n] = '✅ اتبعت'; DONE[n] = Date.now(); saveDone().catch(() => {}); ST.evCache = null; }
+      if (j.ok) { delete ST.draft[n]; ST.res['r' + n] = '✅ اتبعت'; DONE[n] = Date.now(); saveDone(n).catch(() => {}); ST.evCache = null; }
       else ST.res['r' + n] = '⚠️ ' + (j.code === 131047 ? 'النافذة اتقفلت (أكتر من 24 ساعة) — استخدم «افتح على 012»' : (j.error || 'فشل'));
     } catch (e) { ST.res['r' + n] = '⚠️ ' + e.message; }
     inboxBadge(); render(true); });
@@ -673,10 +758,11 @@ async function renderInbox(body) {
 
 /* ---------- الدخول ---------- */
 export async function mountWhatsApp(root, opts = {}) {
-  ROOT = root; root.id = 'waRoot'; DB = getFirestore(getApp()); LOCAL = null; if (opts.startTab) ST.tab = opts.startTab; css(); shell(); stats(); render(); inboxBadge();
+  ROOT = root; root.id = 'waRoot'; DB = getFirestore(getApp()); LOCAL = null; if (opts.keyLs) KEY_LS = opts.keyLs; MODE = opts.mode || 'admin';
+  if (opts.startTab) ST.tab = opts.startTab; css(); shell(); stats(); render(); inboxBadge();
   window.addEventListener('wa-inbox-new', () => { ST.evCache = null; inboxBadge(); if (ST.tab === 'inbox') render(true); });   // (30/11) وصل رد جديد وانت فاتح الموقع
 }
 // للتجربة المحلية من غير Firestore
-export function mountLocal(root, data) {
-  ROOT = root; root.id = 'waRoot'; LOCAL = data; css(); shell(); stats(); render(); inboxBadge();
+export function mountLocal(root, data, opts = {}) {
+  ROOT = root; root.id = 'waRoot'; LOCAL = data; MODE = opts.mode || 'admin'; if (opts.startTab) ST.tab = opts.startTab; css(); shell(); stats(); render(); inboxBadge();
 }
