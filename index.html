@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-11-27-A</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-01-A</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -1222,7 +1222,8 @@ window.sendQ = async period => {
 const PAL = ['#1F9B76','#2AAE86','#5FBF9E','#B0761F','#E0B25A','#7FA8C9','#9C7BB8'];
 
 // موظفين بيقبضوا أسبوعي: بيظهروا في الجدول بس، ومش داخلين في إجماليات المرتبات
-const WEEKLY = new Set(['85']);
+// (1/12، قراره) الدليفري 61 الصغير · 89 هيثم · 94 محمد رجب · 96 عمر بيقبضوا أسبوعي — أحمد علي 9 فاضل في الإجماليات لأنه بيقبض شهري
+const WEEKLY = new Set(['85', '61', '89', '94', '96']);
 const inTotals = r => !WEEKLY.has(String(r.code));
 
 function statTiles(items, box){
@@ -3241,11 +3242,11 @@ function showPreview(){
     <td class="num">${c ? '+ ' + F(c) : '—'}</td><td class="num">${so ? '+ ' + F(so) + `<br><small>${autoSocial(p.code).n} أوردر</small>` : '—'}</td><td class="num">${k.pen ? '− ' + M2(k.pen) : '—'}</td><td class="num">${av ? '− ' + M2(av) : '—'}${advSite(p.code).pos ? `<br><small>💳 ${M2(advSite(p.code).pos)}</small>` : ''}</td>
     <td class="num"><b>${F((+p.net||0) + c + so - k.pen - av)}</b></td>
     <td>${p.flags ? `<span class="tag late">${p.flags}</span>` : '—'}</td></tr>`; }).join('');
-  const tot = P.people.reduce((a,p)=>a+(+p.net||0)+autoComm(p.code)+autoSocial(p.code).amt-cashPen(p.code).pen-advSite(p.code).amt,0);
+  const tot = P.people.filter(p => !WEEKLY.has(String(p.code))).reduce((a,p)=>a+(+p.net||0)+autoComm(p.code)+autoSocial(p.code).amt-cashPen(p.code).pen-advSite(p.code).amt,0);
 
   $('preview').innerHTML = `
     <h2 style="margin-top:18px">٢. راجع قبل النشر</h2>
-    <p class="sub">الفترة: <b>${esc(P.label)}</b> — ${P.people.length} موظف — إجمالي الصافي: <b>${F(tot)} ج</b></p>
+    <p class="sub">الفترة: <b>${esc(P.label)}</b> — ${P.people.length} موظف — إجمالي الصافي (من غير اللي بيقبضوا أسبوعي): <b>${F(tot)} ج</b></p>
     ${w}
     <div class="scroll"><table>
       <tr><th>الكود</th><th>الاسم</th><th>الأساسي</th><th>ساعات</th><th>أجر</th><th>تأخيرات</th><th>خصومات</th>
