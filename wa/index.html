@@ -136,9 +136,7 @@ onAuthStateChanged(auth, async user => {
   if (!admin && !dev) { await signOut(auth); show('login'); $('le').textContent = 'الحساب ده مش مصرّح له بالصفحة دي.'; return; }
   if (MOUNTED) return; MOUNTED = true;
   STAFF = !admin;
-  const STAFF_PAUSED = true;   // (2/12، طلبه) إيقاف مؤقت لصندوق الردود عن الموظفين: false ترجعه
-  if (STAFF && STAFF_PAUSED) { show('app'); $('push').classList.add('hide'); $('waRoot').innerHTML = '<div class="banner">⏸️ صندوق الردود متوقف مؤقتاً للموظفين.</div>'; MOUNTED = false; return; }
-  if (STAFF) {                                                     // وضع الموظف: المفتاح المحدود بيتجاب من Firestore (الأدمن هو اللي ولّده) — محدش بيلزق حاجة
+  if (STAFF) {                                                      // وضع الموظف: المفتاح المحدود بيتجاب من Firestore (الأدمن هو اللي ولّده) — محدش بيلزق حاجة
     KEY_LS = 'wa_staff_key';
     try { const d = await getDoc(doc(db, 'crm', 'wa_staff')); if (d.exists() && d.data().k) localStorage.setItem(KEY_LS, d.data().k); else localStorage.removeItem(KEY_LS); } catch (e) { }
     if (!ls.get(KEY_LS)) { show('app'); $('push').classList.add('hide'); $('waRoot').innerHTML = '<div class="banner">وضع الموظفين لسه ما اتفعّلش. اطلب من المدير يفعّله (من تبويب الواتساب ← «👥 وضع الموظفين»).</div>'; MOUNTED = false; return; }
