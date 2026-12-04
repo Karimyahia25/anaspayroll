@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-D</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-E</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -635,7 +635,7 @@ function parseBook(wb){
 const SAL_MAP = {};
 [['كود البيع','id'],['مبيعات؟','kind'],['نوعية البيع','type'],['كود العميل','custCode'],
  ['اسم العميل','cust'],['التاريخ','date'],['الوقت','time'],['المجموع','total'],
- ['الخصم','disc'],['المدفوع','paid'],['اسم البائع','seller'],['الصنف','item'],['بعد الخصم','net']].forEach(([a,k]) => SAL_MAP[norm(a)] = k);
+ ['الخصم','disc'],['المدفوع','paid'],['اسم البائع','seller'],['الصنف','item'],['بعد الخصم','net'],['أول مرة للعميل','first']].forEach(([a,k]) => SAL_MAP[norm(a)] = k);
 
 const ITM_MAP = {};
 [['الصنف','item'],['الكمية','qty'],['سعر البيع','price'],['المجموع','total'],
@@ -696,7 +696,8 @@ function realCust(code, name){
 let SOCIAL_ORDER = { from: new Date(2026, 10, 1), each: 5, cut: 0.2 };   // (4/12) بيتغيّر من لوحة التحكم (panel/pay)
 let SOCIAL_MARK = 'سوشيال';
 const socialPaid = n => Math.round((+n || 0) * (1 - SOCIAL_ORDER.cut));
-const isSocialOrder = x => !x.ret && SOCIAL_ORDER.each > 0 && x.dt >= SOCIAL_ORDER.from && x.cust.includes(SOCIAL_MARK)
+/* (4/12، طلبه) الحافز على أول مرة العميل ياخد من الصيدلية بس — عمود «أول مرة للعميل» في ملف المبيعات (السيرفر بيحسبه). ملف قديم من غير العمود = زي الأول */
+const isSocialOrder = x => !x.ret && x.first !== false && SOCIAL_ORDER.each > 0 && x.dt >= SOCIAL_ORDER.from && x.cust.includes(SOCIAL_MARK)
   && x.seller && x.seller.toLowerCase() !== 'social';
 function parseSales(wb, ps, pe, rates){
   const found = gridOf(wb, 'اسم البائع');
@@ -721,6 +722,7 @@ function parseSales(wb, ps, pe, rates){
     let x = inv.get(id);
     if (!x){ x = { id, dt, ret: String(o.kind||'').includes('مرتج'), type: cNorm(o.type),
       hasCust: realCust(o.custCode, o.cust), cust: cNorm(o.cust),
+      first: (o.first == null || o.first === '') ? null : String(o.first).trim() === 'نعم',   // (4/12) أول فاتورة للعميل في الصيدلية — من ملف المبيعات
       key: ymd(dt) + '|' + hhmm(o.time) + '|' + cNorm(o.cust), total: 0, seller };
       inv.set(id, x); }
     /* المبيعات بعد خصم السطر (زي إجمالي السيستم) لو الملف فيه عمود «بعد الخصم» — البوشينج بيفضل على قيمة البيع قبل الخصم */
