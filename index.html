@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-E</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-F</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -915,7 +915,7 @@ onAuthStateChanged(auth, async user => {
   $('emp').classList.toggle('stn', ROLE === 'cashier');
   idleReset();                                   // بعد ما الدور اتعرف — قبل كده الكاشير كان بيتقفل بعد 15 دقيقة
   DASH = { periods: [], staff: [], rows: [], period: null };
-  PNL_ON = false; await loadFeatures();          // (4/12) لوحة التحكم: الخواص المقفولة
+  PNL_ON = false; WIZ_ON = false; await loadFeatures();          // (4/12) لوحة التحكم: الخواص المقفولة
   if (ROLE === 'admin' || ROLE === 'viewer') { $('adm').classList.remove('hide'); renderAdmin(); applyFeatures(); }
   else if (ROLE === 'cashier') { $('emp').classList.remove('hide'); await renderStation(); applyFeatures(); }
   // (12/11، طلبه) حسابات buyer و crm و delivery اتلغت — الكاشير فيه التبويبات الأربعة (التقفيل · الدليفري · الطلبية · متابعة العملاء)
@@ -2603,6 +2603,7 @@ const FEAT_DEF = [
   { k: 'customers', g: 'التشغيل', label: 'متابعة العملاء', desc: 'قوايم المتابعة + «عملائي» عند الموظف وفي جهاز الكاشير', ids: ['at9', 'et8', 'stT3'] },
   { k: 'delivery', g: 'التشغيل', label: 'الدليفري', desc: 'متابعة التوصيل للمدير وفي جهاز الكاشير', ids: ['at12', 'stT1'] },
   { k: 'whatsapp', g: 'التشغيل', label: 'واتساب', desc: 'تبويب الواتساب (التذكير والردود)', ids: ['at13'] },
+  { k: 'wizard', g: 'الإدارة والفلوس', label: 'معالج المرتبات', desc: 'تحويل ملف جهاز البصمة ومراجعته من الموقع (بدل الشغل اليدوي)', ids: ['at15'] },
 ];
 let FEAT = {};
 const featOn = k => FEAT[k] !== false;
@@ -2641,6 +2642,12 @@ window.applyFeatures = (f) => {
   document.querySelectorAll('.tabs').forEach(tb => { const on = tb.querySelector('button.on');
     if (on && on.style.display === 'none') { const first = [...tb.querySelectorAll('button')].find(b => b.style.display !== 'none'); if (first) first.click(); } });
 };
+let WIZ_ON = false;
+async function openWizard(){
+  if (WIZ_ON || !$('wizRoot')) return; WIZ_ON = true;
+  try { const m = await import('./sections/wizard.js?v=1'); await m.mountWizard($('wizRoot')); }
+  catch (e) { WIZ_ON = false; $('wizRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل معالج المرتبات: ${esc(e.code || e.message)}</div></div>`; }
+}
 let PNL_ON = false;
 async function openPanel(){
   if (PNL_ON) return; PNL_ON = true;
@@ -2671,6 +2678,7 @@ function renderAdmin(){
     <button id="at12" onclick="atab(12)">🛵 الدليفري</button>
     <button id="at14" onclick="atab(14)">⚙ لوحة التحكم</button>
     ${isAdm ? `<button id="at13" onclick="atab(13)">💬 واتساب</button>
+    <button id="at15" onclick="atab(15)">🧮 معالج المرتبات</button>
     <button id="at1" onclick="atab(1)">نشر كشف جديد</button>
     <button id="at2" onclick="atab(2)">الموظفين</button>
     <button id="at3" onclick="atab(3)">الاستفسارات</button>` : ''}
@@ -2688,6 +2696,7 @@ function renderAdmin(){
   <div id="ap14" class="hide"><div id="panelRoot"></div></div>
   ${isAdm ? `
   <div id="ap13" class="hide"><div id="waRoot"></div></div>
+  <div id="ap15" class="hide"><div id="wizRoot"></div></div>
   <div id="ap1" class="card hide">${adminUploadUI()}</div>
   <div id="ap2" class="card hide"><h2>الموظفين وحساباتهم</h2><div id="staffBox"><p class="sub">جاري التحميل…</p></div></div>
   <div id="ap3" class="card hide"><h2>استفسارات الموظفين</h2><div id="qBox"><p class="sub">جاري التحميل…</p></div></div>` : ''}`;
@@ -2892,11 +2901,12 @@ async function openOrder(){
 
 window.atab = n => {
   { const d = FEAT_DEF.find(x => x.ids.includes('at' + n)); if (d && !featOn(d.k)) n = 0; }   // (4/12) تبويب مقفول من لوحة التحكم (لينك ?tab=)
-  [0,4,5,6,7,11,8,9,10,12,13,14,1,2,3].forEach(i => { const p = $('ap'+i), t = $('at'+i);
+  [0,4,5,6,7,11,8,9,10,12,13,14,15,1,2,3].forEach(i => { const p = $('ap'+i), t = $('at'+i);
     if (p) p.classList.toggle('hide', i !== n); if (t) t.classList.toggle('on', i === n); });
   $('perBox').style.display = (n === 0 || n === 4) ? '' : 'none';
   if ((n === 0 || n === 4) && !DASH.periods.length) loadDash();
   if (n === 14) openPanel();
+  if (n === 15) openWizard();
   if (n === 2) loadStaff(); if (n === 3) loadQ(); if (n === 5) otAdmin(); if (n === 6) pmAdmin(); if (n === 7) cashAdmin(); if (n === 11) advAdmin(); if (n === 8) openInventory(); if (n === 9) openCustomers(); if (n === 10) openOrder(); if (n === 12) openDelivery(); if (n === 13) { openWhatsApp(); setTimeout(() => window.waSeen && window.waSeen(), 0); }
 };
 
