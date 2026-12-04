@@ -38,7 +38,7 @@ const CSS = `
 .pnl .err{color:var(--red);font-weight:600}
 @media (prefers-reduced-motion:reduce){.pnl .sw span,.pnl .sw span:after{transition:none}}`;
 
-let ROOT, ROLE, DEF, H = {}, CUR = {}, DCUR = null, DRAW = null, LOG = [], SEC = 'feat', STAFF = null, CCUR = null;
+let ROOT, ROLE, DEF, H = {}, CUR = {}, DCUR = null, DRAW = null, LOG = [], SEC = 'feat', STAFF = null, CCUR = null, PCUR = null;
 const db = () => getFirestore(getApp());
 const who = () => { const u = getAuth(getApp()).currentUser; return u ? String(u.email || '').split('@')[0] : '?'; };
 const isOn = (f, k) => f[k] !== false;
@@ -80,13 +80,25 @@ function cashDiff(b, a) {
   if (!!b.toPayroll !== !!a.toPayroll) out.push(`خصم العجز من المرتب ${a.toPayroll ? 'اتشغّل' : 'اتقفل'}`);
   return out.join(' · ') || 'من غير تغيير';
 }
+function payDiff(b, a) {
+  b = b || window.PAY_DEF || {}; a = a || {}; const out = [];
+  if (+b.socialEach !== +a.socialEach) out.push(`حافز السوشيال: ${b.socialEach} ← ${a.socialEach} ج`);
+  if (+b.socialCut !== +a.socialCut) out.push(`خصم أوردرات السوشيال: ${b.socialCut}% ← ${a.socialCut}%`);
+  if (b.socialFrom !== a.socialFrom) out.push(`السوشيال من ${a.socialFrom}`);
+  if (b.socialMark !== a.socialMark) out.push(`علامة السوشيال «${a.socialMark}»`);
+  if (String(b.weekly || []) !== String(a.weekly || [])) out.push('القبض الأسبوعي');
+  if (String(b.fakeCust || []) !== String(a.fakeCust || [])) out.push('العملاء الوهميين');
+  if (b.posFrom !== a.posFrom) out.push(`كروت الآجل من ${a.posFrom}`);
+  return out.join(' · ') || 'من غير تغيير';
+}
 const diffText = x => x.sec === 'delivery' ? '🛵 ' + delDiff(x.before, x.after) : x.sec === 'staff' ? '👥 ' + staffDiff(x.before, x.after)
-  : x.sec === 'cash' ? '💰 ' + cashDiff(x.before, x.after) : featDiff(x.before, x.after);
+  : x.sec === 'cash' ? '💰 ' + cashDiff(x.before, x.after) : x.sec === 'pay' ? '💵 ' + payDiff(x.before, x.after) : featDiff(x.before, x.after);
 
 async function load() {
   try { const s = await getDoc(doc(db(), 'panel', 'config')); CUR = (s.exists() && s.data().features) || {}; } catch (e) { CUR = {}; }
   try { const s = await getDoc(doc(db(), 'panel', 'delivery')); DCUR = s.exists() ? s.data() : null; } catch (e) { DCUR = null; }
   try { const s = await getDoc(doc(db(), 'panel', 'cash')); CCUR = s.exists() ? s.data() : null; } catch (e) { CCUR = null; }
+  try { const s = await getDoc(doc(db(), 'panel', 'pay')); PCUR = s.exists() ? s.data() : null; } catch (e) { PCUR = null; }
   try { LOG = (await getDocs(query(collection(db(), 'panel_log'), orderBy('at', 'desc'), limit(20)))).docs.map(d => d.data()); }
   catch (e) { LOG = []; }
 }
@@ -94,7 +106,7 @@ async function load() {
 function render() {
   ROOT.innerHTML = `<div class="card pnl"><h2 style="margin:0">⚙ لوحة التحكم</h2>
     <p class="sub" style="margin:4px 0 10px">${adm() ? 'أي تغيير هنا بيتسجل في السجل تحت، وتقدر ترجّعه بدوسة.' : 'اطلاع بس — مدير الفرع هو اللي بيغيّر.'}</p>
-    <div class="secs"><button class="${SEC === 'feat' ? '' : 'ghost'}" data-sec="feat">🧩 الخواص</button><button class="${SEC === 'delivery' ? '' : 'ghost'}" data-sec="delivery">🛵 الدليفري</button><button class="${SEC === 'staff' ? '' : 'ghost'}" data-sec="staff">👥 الموظفين</button><button class="${SEC === 'cash' ? '' : 'ghost'}" data-sec="cash">💰 الخزنة</button></div>
+    <div class="secs"><button class="${SEC === 'feat' ? '' : 'ghost'}" data-sec="feat">🧩 الخواص</button><button class="${SEC === 'delivery' ? '' : 'ghost'}" data-sec="delivery">🛵 الدليفري</button><button class="${SEC === 'staff' ? '' : 'ghost'}" data-sec="staff">👥 الموظفين</button><button class="${SEC === 'cash' ? '' : 'ghost'}" data-sec="cash">💰 الخزنة</button><button class="${SEC === 'pay' ? '' : 'ghost'}" data-sec="pay">💵 المرتبات</button></div>
     <div id="pnlBody"></div></div>
   <div class="card pnl"><h2 style="margin:0 0 6px">🕘 السجل</h2>
     ${LOG.length ? `<div class="log">${LOG.map((x, i) => `<div class="it"><div><b>${esc(diffText(x))}</b><br>
@@ -109,9 +121,10 @@ function render() {
     if (x.sec === 'delivery') await saveDel(x.before || DCFG_DEFAULT, 'رجوع');
     else if (x.sec === 'staff') await undoStaff(x);
     else if (x.sec === 'cash') await saveCash(x.before || window.CASH_DEF, 'رجوع');
+    else if (x.sec === 'pay') await savePay(x.before || window.PAY_DEF, 'رجوع');
     else await saveFeat(x.before || {}, 'رجوع');
   });
-  if (SEC === 'delivery') renderDel(); else if (SEC === 'staff') renderStaff(); else if (SEC === 'cash') renderCash(); else renderFeat();
+  if (SEC === 'delivery') renderDel(); else if (SEC === 'staff') renderStaff(); else if (SEC === 'cash') renderCash(); else if (SEC === 'pay') renderPay(); else renderFeat();
 }
 
 /* ---------- الخواص ---------- */
@@ -343,6 +356,48 @@ async function saveCash(v, note) {
     await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'cash', before, after: clean, note });
   });
   window.applyCash && window.applyCash(clean);
+}
+
+/* ---------- المرتبات (المرحلة 4) ---------- panel/pay */
+const payNow = () => ({ ...(window.PAY_DEF || {}), ...(PCUR || {}) });
+const codes = v => [...new Set(String(v || '').split(/[\s،,]+/).map(x => x.trim()).filter(x => /^\d{1,7}$/.test(x)))];
+function renderPay() {
+  const B = ROOT.querySelector('#pnlBody'), ro = adm() ? '' : 'disabled', C = payNow();
+  B.innerHTML = `<p class="sub" style="margin:0">حاجات بتدخل في حساب الكشف وقت النشر. <b>قواعد التأخير والغياب وعمولة البوشينج وأوزان التقييم</b> مكانها شيت «دليل_وافتراضات» في إكسل المرتبات.</p>
+    <div class="grp">حافز أوردر السوشيال (للبائع عن كل فاتورة اسم العميل فيها العلامة)</div>
+    <div class="num">
+      <div><label>المبلغ لكل أوردر (ج) — 0 = مقفول</label><input type="number" min="0" max="100" step="0.5" data-p="socialEach" value="${C.socialEach}" ${ro}></div>
+      <div><label>خصم من العدد قبل الحساب (%) — مرتجعات/أوردرات مش بتتم</label><input type="number" min="0" max="90" data-p="socialCut" value="${C.socialCut}" ${ro}></div>
+      <div><label>من تاريخ</label><input type="date" data-p="socialFrom" value="${esc(C.socialFrom)}" ${ro}></div>
+      <div><label>الكلمة في اسم العميل</label><input type="text" maxlength="20" data-p="socialMark" value="${esc(C.socialMark)}" ${ro}></div>
+    </div>
+    <div class="grp">تانية</div>
+    <div class="num">
+      <div><label>أكواد موظفين بيقبضوا أسبوعي (برا إجمالي المرتبات)</label><input type="text" data-p="weekly" value="${esc((C.weekly || []).join('، '))}" ${ro} placeholder="مثلاً 85"></div>
+      <div><label>أكواد عملاء وهميين في السيستم (مش «فاتورة باسم عميل»)</label><input type="text" data-p="fakeCust" value="${esc((C.fakeCust || []).join('، '))}" ${ro}></div>
+      <div><label>المسحوبات من كروت الآجل بتتخصم من تاريخ</label><input type="date" data-p="posFrom" value="${esc(C.posFrom)}" ${ro}></div>
+    </div>
+    <p class="sub" style="font-size:12.5px">التغيير بيمشي على أي نشر جديد للكشف. الكشوف المنشورة قبل كده متتغيرش لحد ما تنشرها تاني.</p>
+    ${adm() ? '<div class="bar"><button id="pSave">حفظ إعدادات المرتبات</button><span class="sub" id="pnlMsg"></span></div>' : ''}`;
+  if (!adm()) return;
+  B.querySelector('#pSave').onclick = async () => {
+    const g = k => B.querySelector(`[data-p="${k}"]`).value;
+    const v = { socialEach: +g('socialEach'), socialCut: +g('socialCut'), socialFrom: g('socialFrom'), socialMark: g('socialMark').trim(),
+      weekly: codes(g('weekly')), fakeCust: codes(g('fakeCust')), posFrom: g('posFrom') };
+    const err = !(v.socialEach >= 0 && v.socialEach <= 100) ? 'حافز السوشيال من 0 لـ 100 ج' : !(v.socialCut >= 0 && v.socialCut <= 90) ? 'الخصم من 0 لـ 90%'
+      : !/^\d{4}-\d{2}-\d{2}$/.test(v.socialFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(v.posFrom) ? 'اختار التواريخ' : !v.socialMark ? 'اكتب كلمة السوشيال' : '';
+    if (err) { B.querySelector('#pnlMsg').innerHTML = `<span class="err">⚠ ${esc(err)}</span>`; return; }
+    await savePay(v, '');
+  };
+}
+async function savePay(v, note) {
+  const before = payNow(), clean = { socialEach: +v.socialEach, socialCut: +v.socialCut, socialFrom: v.socialFrom, socialMark: v.socialMark || 'سوشيال',
+    weekly: v.weekly || [], fakeCust: v.fakeCust || [], posFrom: v.posFrom };
+  await persist(async () => {
+    await setDoc(doc(db(), 'panel', 'pay'), { ...clean, at: serverTimestamp(), by: who() });
+    await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'pay', before, after: clean, note });
+  });
+  window.applyPay && window.applyPay(clean);
 }
 
 async function persist(fn) {

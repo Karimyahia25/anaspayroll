@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-C</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-D</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -680,7 +680,7 @@ const isSocialSale = (seller, cust) => String(seller == null ? '' : seller).trim
 
 /* عميل حقيقي ولا لأ (نفس تعريف تقارير السيرفر): «ا/هالة» (كود 13071) = العميل اللي بيطلع لوحده لما البائع يدوس Enter
    (قرار د. يحيى 23/10: يتشال من الحسابات) + زائر / walkin / "عميل" / أسماء كلها أرقام — دول مش "فاتورة باسم عميل" */
-const FAKE_CUST = new Set(['13071']);
+let FAKE_CUST = new Set(['13071']);   // (4/12) بيتغيّر من لوحة التحكم (panel/pay.fakeCust)
 function realCust(code, name){
   const c = cNorm(code).replace(/\.0+$/,''), s = cNorm(name);
   if (FAKE_CUST.has(c) || s.replace(/\s/g,'') === 'ا/هالة') return false;
@@ -693,9 +693,10 @@ function realCust(code, name){
    البائع social = محدش ياخد · صاحب الصيدلية (dr ans) مش في شيت الموظفين فمبياخدش · المرتجع مبيتخصمش (فاتورة المرتجع
    مفيهاش اسم العميل ولا رابط للفاتورة الأصلية). بيتخصم من ربح الحملة في تقرير السوشيال (سيرفر الصيدلية). */
 /* (27/11، قراره) بيتخصم 20% من عدد أوردرات السوشيال لكل موظف قبل الحساب (مرتجعات/أوردرات مش بتتم) — العدد المدفوع = round(N × 0.8) */
-const SOCIAL_ORDER = { from: new Date(2026, 10, 1), each: 5, cut: 0.2 };
+let SOCIAL_ORDER = { from: new Date(2026, 10, 1), each: 5, cut: 0.2 };   // (4/12) بيتغيّر من لوحة التحكم (panel/pay)
+let SOCIAL_MARK = 'سوشيال';
 const socialPaid = n => Math.round((+n || 0) * (1 - SOCIAL_ORDER.cut));
-const isSocialOrder = x => !x.ret && x.dt >= SOCIAL_ORDER.from && x.cust.includes('سوشيال')
+const isSocialOrder = x => !x.ret && SOCIAL_ORDER.each > 0 && x.dt >= SOCIAL_ORDER.from && x.cust.includes(SOCIAL_MARK)
   && x.seller && x.seller.toLowerCase() !== 'social';
 function parseSales(wb, ps, pe, rates){
   const found = gridOf(wb, 'اسم البائع');
@@ -1223,7 +1224,7 @@ window.sendQ = async period => {
 const PAL = ['#1F9B76','#2AAE86','#5FBF9E','#B0761F','#E0B25A','#7FA8C9','#9C7BB8'];
 
 // موظفين بيقبضوا أسبوعي: بيظهروا في الجدول بس، ومش داخلين في إجماليات المرتبات
-const WEEKLY = new Set(['85']);
+let WEEKLY = new Set(['85']);   // (4/12) بيتغيّر من لوحة التحكم (panel/pay.weekly)
 // (1/12، قراره) الدليفري 61 الصغير · 89 هيثم · 94 محمد رجب · 96 عمر بيقبضوا أسبوعي: داخلين في كل الإجماليات (الأساسي والساعات…) **ماعدا «صافي المرتبات»** — أحمد علي 9 فاضل في الصافي لأنه بيقبض شهري
 const NET_OUT = new Set(['61', '89', '94', '96']);
 const inTotals = r => !WEEKLY.has(String(r.code));
@@ -1709,7 +1710,7 @@ window.advDel = async id => { const x = ADV.list.find(y => y.id === id); if (!x)
 
 // وقت النشر: مسحوبات الموقع + كروت الآجل في فارما فلاي (advances_pos/<YYYY-MM>، السيرفر بيرفعها) اللي تاريخها جوه الدورة
 // كروت الآجل بتتخصم من نوفمبر 2026 (أكتوبر اتخصم من شيت المسحوبات في الإكسيل)
-const POS_FROM = '2026-11-01';
+let POS_FROM = '2026-11-01';   // (4/12) بيتغيّر من لوحة التحكم (panel/pay.posFrom)
 const monthsIn = (a, b) => { const out = []; let y = +a.slice(0, 4), m = +a.slice(5, 7);
   while (`${y}-${d2(m)}` <= b.slice(0, 7)) { out.push(`${y}-${d2(m)}`); if (++m > 12) { m = 1; y++; } } return out; };
 const posDoc = async mon => { const s = await getDoc(doc(db, 'advances_pos', mon)); return s.exists() ? JSON.parse(s.data().d || '{}') : null; };
@@ -2606,7 +2607,19 @@ const featOn = k => FEAT[k] !== false;
 async function loadFeatures(){
   try { const s = await getDoc(doc(db, 'panel', 'config')); FEAT = (s.exists() && s.data().features) || {}; } catch (e) { FEAT = {}; }   // قواعد لسه متنشرتش = كله شغّال
   try { const s = await getDoc(doc(db, 'panel', 'cash')); if (s.exists()) applyCash(s.data()); } catch (e) {}                              // (4/12) الخزنة
+  try { const s = await getDoc(doc(db, 'panel', 'pay')); if (s.exists()) applyPay(s.data()); } catch (e) {}                                // (4/12) المرتبات
 }
+/* (4/12) لوحة التحكم ← المرتبات: حافز أوردر السوشيال · القبض الأسبوعي · العملاء الوهميين · بداية خصم كروت الآجل.
+   قواعد التأخير والعمولة والأوزان مكانها شيت «دليل_وافتراضات» في إكسل المرتبات (مش هنا). */
+const PAY_DEF = { socialEach: 5, socialCut: 20, socialFrom: '2026-11-01', socialMark: 'سوشيال', weekly: ['85'], fakeCust: ['13071'], posFrom: '2026-11-01' };
+window.PAY_DEF = PAY_DEF;
+function applyPay(p){
+  const v = { ...PAY_DEF, ...(p || {}) }, [y, m, d] = String(v.socialFrom).split('-').map(Number);
+  SOCIAL_ORDER = { from: new Date(y, (m || 1) - 1, d || 1), each: +v.socialEach || 0, cut: (+v.socialCut || 0) / 100 };
+  SOCIAL_MARK = String(v.socialMark || 'سوشيال');
+  WEEKLY = new Set((v.weekly || []).map(String)); FAKE_CUST = new Set((v.fakeCust || []).map(String)); POS_FROM = String(v.posFrom);
+}
+window.applyPay = applyPay;
 /* (4/12) لوحة التحكم ← الخزنة: السماح · الأرضية · الزيادة بتتخصم؟ · بداية اليوم · أنواع المصاريف · الخصم من المرتب. كل تقفيلة بتتحفظ بقواعدها فاللي فات مبيتغيرش. */
 const CASH_DEF = { tol: 20, float: 500, surplusCharged: true, dayStart: 9, expTypes: ['مشتريات خارجية','الدفع لمورد','سلفة لموظف','أخرى'], toPayroll: false };
 window.CASH_DEF = CASH_DEF;
@@ -2629,7 +2642,7 @@ window.applyFeatures = (f) => {
 let PNL_ON = false;
 async function openPanel(){
   if (PNL_ON) return; PNL_ON = true;
-  try { const m = await import('./sections/panel.js?v=3'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF, { emailFor, defPass, DOMAIN }); }
+  try { const m = await import('./sections/panel.js?v=4'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF, { emailFor, defPass, DOMAIN }); }
   catch (e) { PNL_ON = false; $('panelRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل لوحة التحكم: ${esc(e.code || e.message)}</div></div>`; }
 }
 
@@ -3036,7 +3049,7 @@ function payPanel(rows){
       {label:'خصم التأخير', value:F(sum('lateDed'))+' ج', k:'late'},
       {label:'الحوافز', value:F(sum('bonus') - comm - soc)+' ج', k:'bon'},
       {label:'عمولة البوشينج', value:F(comm)+' ج', k:'push'},
-      {label:'حافز أوردر السوشيال', value:F(soc)+' ج', sub:`5 ج × ${tot.reduce((a,r)=>a+socialPaid(r.socialN),0)} أوردر (بعد خصم ${SOCIAL_ORDER.cut * 100}% من ${tot.reduce((a,r)=>a+(+r.socialN||0),0)})`, k:'social'},
+      {label:'حافز أوردر السوشيال', value:F(soc)+' ج', sub:`${SOCIAL_ORDER.each} ج × ${tot.reduce((a,r)=>a+socialPaid(r.socialN),0)} أوردر (بعد خصم ${SOCIAL_ORDER.cut * 100}% من ${tot.reduce((a,r)=>a+(+r.socialN||0),0)})`, k:'social'},
       {label:'جزاءات إدارية', value:F(sum('adminPen'))+' ج', k:'pen'},
       {label:'المسحوبات', value:F(sum('adv'))+' ج', k:'adv'}], 'tileBox')}
     <div id="tileBox"></div>

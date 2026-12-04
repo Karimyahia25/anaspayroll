@@ -292,7 +292,17 @@ service cloud.firestore {
                          && request.resource.data.dayStart is int && request.resource.data.dayStart >= 0 && request.resource.data.dayStart <= 23
                          && request.resource.data.surplusCharged is bool && request.resource.data.toPayroll is bool
                          && request.resource.data.expTypes is list && request.resource.data.expTypes.size() >= 1 && request.resource.data.expTypes.size() <= 20
-                         && request.resource.data.expTypes.hasAny(['سلفة لموظف'])));
+                         && request.resource.data.expTypes.hasAny(['سلفة لموظف']))
+                     // (4/12 — المرحلة 4) panel/pay = حافز السوشيال، القبض الأسبوعي، العملاء الوهميين، بداية خصم كروت الآجل
+                     || (pid == 'pay'
+                         && request.resource.data.keys().hasOnly(['socialEach', 'socialCut', 'socialFrom', 'socialMark', 'weekly', 'fakeCust', 'posFrom', 'at', 'by'])
+                         && request.resource.data.socialEach is number && request.resource.data.socialEach >= 0 && request.resource.data.socialEach <= 100
+                         && request.resource.data.socialCut is number && request.resource.data.socialCut >= 0 && request.resource.data.socialCut <= 90
+                         && request.resource.data.socialFrom is string && request.resource.data.socialFrom.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+                         && request.resource.data.posFrom is string && request.resource.data.posFrom.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+                         && request.resource.data.socialMark is string && request.resource.data.socialMark.size() >= 1 && request.resource.data.socialMark.size() <= 20
+                         && request.resource.data.weekly is list && request.resource.data.weekly.size() <= 50
+                         && request.resource.data.fakeCust is list && request.resource.data.fakeCust.size() <= 50));
     }
     // سجل التغييرات: بيتكتب بس (مفيش تعديل ولا مسح) — الأدمن وصاحب الصيدلية يقروه
     match /panel_log/{id} {
