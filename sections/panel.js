@@ -2,8 +2,8 @@
    المرحلة 1 — الخواص: panel/config = {features: {مفتاح: true/false}, at, by}. مفتاح مش موجود = شغّال. الإيقاف = إخفاء التبويب (البيانات باقية).
    المرحلة 2 — الدليفري: panel/delivery (المناطق والعمولة ووعد الوقت والتنبيه وبداية اليوم وأسماء الموظفين والصفارة) — شوف sections/dcfg.js.
    كل حفظ بيتسجل في panel_log {sec, before, after, by, at} — بيتكتب بس، ومنه زرار «رجّع». */
-import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getApp, getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, addDoc, collection, getDocs, query, orderBy, limit, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { DCFG_DEFAULT, loadDcfg } from "./dcfg.js?v=1";
@@ -38,7 +38,7 @@ const CSS = `
 .pnl .err{color:var(--red);font-weight:600}
 @media (prefers-reduced-motion:reduce){.pnl .sw span,.pnl .sw span:after{transition:none}}`;
 
-let ROOT, ROLE, DEF, CUR = {}, DCUR = null, DRAW = null, LOG = [], SEC = 'feat';
+let ROOT, ROLE, DEF, H = {}, CUR = {}, DCUR = null, DRAW = null, LOG = [], SEC = 'feat', STAFF = null, CCUR = null;
 const db = () => getFirestore(getApp());
 const who = () => { const u = getAuth(getApp()).currentUser; return u ? String(u.email || '').split('@')[0] : '?'; };
 const isOn = (f, k) => f[k] !== false;
@@ -64,11 +64,29 @@ function delDiff(b, a) {
   if ((b.siren !== false) !== (a.siren !== false)) out.push(`الصفارة ${a.siren !== false ? 'اتشغّلت' : 'اتقفلت'}`);
   return out.join(' · ') || 'من غير تغيير';
 }
-const diffText = x => x.sec === 'delivery' ? '🛵 ' + delDiff(x.before, x.after) : featDiff(x.before, x.after);
+function staffDiff(b, a) {
+  const out = []; Object.keys(a || {}).forEach(code => { const o = (b || {})[code] || {}, n = a[code] || {}, nm = n.n || o.n || code;
+    if (!!o.off !== !!n.off) out.push(`${nm}: ${n.off ? 'اتخفى من جهاز الكاشير' : 'رجع لجهاز الكاشير'}`);
+    if ((o.name || '') !== (n.name || '')) out.push(`${nm}: الاسم في الجهاز «${n.name || nm}»`);
+    if (String(o.ord ?? '') !== String(n.ord ?? '')) out.push(`${nm}: الترتيب ${n.ord === '' || n.ord == null ? 'تلقائي' : +n.ord + 1}`);
+    if (n.added) out.push(`موظف جديد: ${nm} (كود ${code})`); });
+  return out.join(' · ') || 'من غير تغيير';
+}
+function cashDiff(b, a) {
+  b = b || window.CASH_DEF || {}; a = a || {}; const out = [];
+  [['tol', 'السماح', 'ج'], ['float', 'الأرضية', 'ج'], ['dayStart', 'بداية اليوم', '']].forEach(([k, l, u]) => { if (+b[k] !== +a[k]) out.push(`${l}: ${b[k]} ← ${a[k]} ${u}`); });
+  if ((b.surplusCharged !== false) !== (a.surplusCharged !== false)) out.push(`الزيادة ${a.surplusCharged !== false ? 'بقت بتتخصم' : 'مبقتش بتتخصم'}`);
+  if (String(b.expTypes || []) !== String(a.expTypes || [])) out.push('أنواع المصاريف');
+  if (!!b.toPayroll !== !!a.toPayroll) out.push(`خصم العجز من المرتب ${a.toPayroll ? 'اتشغّل' : 'اتقفل'}`);
+  return out.join(' · ') || 'من غير تغيير';
+}
+const diffText = x => x.sec === 'delivery' ? '🛵 ' + delDiff(x.before, x.after) : x.sec === 'staff' ? '👥 ' + staffDiff(x.before, x.after)
+  : x.sec === 'cash' ? '💰 ' + cashDiff(x.before, x.after) : featDiff(x.before, x.after);
 
 async function load() {
   try { const s = await getDoc(doc(db(), 'panel', 'config')); CUR = (s.exists() && s.data().features) || {}; } catch (e) { CUR = {}; }
   try { const s = await getDoc(doc(db(), 'panel', 'delivery')); DCUR = s.exists() ? s.data() : null; } catch (e) { DCUR = null; }
+  try { const s = await getDoc(doc(db(), 'panel', 'cash')); CCUR = s.exists() ? s.data() : null; } catch (e) { CCUR = null; }
   try { LOG = (await getDocs(query(collection(db(), 'panel_log'), orderBy('at', 'desc'), limit(20)))).docs.map(d => d.data()); }
   catch (e) { LOG = []; }
 }
@@ -76,7 +94,7 @@ async function load() {
 function render() {
   ROOT.innerHTML = `<div class="card pnl"><h2 style="margin:0">⚙ لوحة التحكم</h2>
     <p class="sub" style="margin:4px 0 10px">${adm() ? 'أي تغيير هنا بيتسجل في السجل تحت، وتقدر ترجّعه بدوسة.' : 'اطلاع بس — مدير الفرع هو اللي بيغيّر.'}</p>
-    <div class="secs"><button class="${SEC === 'feat' ? '' : 'ghost'}" data-sec="feat">🧩 الخواص</button><button class="${SEC === 'delivery' ? '' : 'ghost'}" data-sec="delivery">🛵 الدليفري</button></div>
+    <div class="secs"><button class="${SEC === 'feat' ? '' : 'ghost'}" data-sec="feat">🧩 الخواص</button><button class="${SEC === 'delivery' ? '' : 'ghost'}" data-sec="delivery">🛵 الدليفري</button><button class="${SEC === 'staff' ? '' : 'ghost'}" data-sec="staff">👥 الموظفين</button><button class="${SEC === 'cash' ? '' : 'ghost'}" data-sec="cash">💰 الخزنة</button></div>
     <div id="pnlBody"></div></div>
   <div class="card pnl"><h2 style="margin:0 0 6px">🕘 السجل</h2>
     ${LOG.length ? `<div class="log">${LOG.map((x, i) => `<div class="it"><div><b>${esc(diffText(x))}</b><br>
@@ -88,9 +106,12 @@ function render() {
   ROOT.querySelectorAll('[data-undo]').forEach(b => b.onclick = async () => {
     const x = LOG[+b.dataset.undo];
     if (!confirm(`هرجّع الإعدادات زي ما كانت قبل التغيير ده:\n${diffText(x)}\nمتأكد؟`)) return;
-    if (x.sec === 'delivery') await saveDel(x.before || DCFG_DEFAULT, 'رجوع'); else await saveFeat(x.before || {}, 'رجوع');
+    if (x.sec === 'delivery') await saveDel(x.before || DCFG_DEFAULT, 'رجوع');
+    else if (x.sec === 'staff') await undoStaff(x);
+    else if (x.sec === 'cash') await saveCash(x.before || window.CASH_DEF, 'رجوع');
+    else await saveFeat(x.before || {}, 'رجوع');
   });
-  if (SEC === 'delivery') renderDel(); else renderFeat();
+  if (SEC === 'delivery') renderDel(); else if (SEC === 'staff') renderStaff(); else if (SEC === 'cash') renderCash(); else renderFeat();
 }
 
 /* ---------- الخواص ---------- */
@@ -217,6 +238,113 @@ async function saveDel(D, note) {
   });
 }
 
+
+/* ---------- الموظفين (المرحلة 3) ----------
+   staff/{uid}: stOff = مخفي من جهاز الكاشير ومتابعة العملاء · stName = الاسم في الجهاز · stOrd = الترتيب. فاضي = القوايم القديمة في الكود.
+   موظف جديد = حساب دخول (emp<الكود>) بالرقم السري الافتراضي + staff — زي النشر بالظبط (محتاج التسجيل مفتوح في Firebase). */
+const eff = v => { const D = window.ST_DEF; return D ? { off: D.stHidden(v), name: D.stName(v), ord: D.stOrd(v) } : { off: false, name: v.name, ord: 999 }; };
+async function loadStaff() {
+  const s = await getDocs(collection(db(), 'staff'));
+  STAFF = s.docs.map(d => ({ uid: d.id, ...d.data() })).filter(v => v.code).sort((a, b) => eff(a).ord - eff(b).ord || String(a.name).localeCompare(String(b.name), 'ar'));
+}
+async function renderStaff() {
+  const B = ROOT.querySelector('#pnlBody'), ro = adm() ? '' : 'disabled';
+  if (!STAFF) { B.innerHTML = '<p class="sub">جاري تحميل الموظفين…</p>'; try { await loadStaff(); } catch (e) { B.innerHTML = `<p class="err">مقدرتش أقرا الموظفين: ${esc(e.code || e.message)}</p>`; return; } }
+  B.innerHTML = `<p class="sub" style="margin:0">مين يظهر في قايمة <b>جهاز الكاشير</b> (التقفيل) و<b>متابعة العملاء</b>، وبأنهي اسم وترتيب. الموظف اللي ساب الشغل: اقفله هنا (كشوفه القديمة بتفضل).
+    <br><small>لقفل دخوله نهائياً: Firebase Console ← Authentication ← Disable.</small></p>
+    <div class="scroll"><table><tr><th>الكود</th><th>الاسم في المرتبات</th><th>في جهاز الكاشير</th><th>الاسم في الجهاز</th><th>الترتيب</th></tr>
+    ${STAFF.map((v, i) => { const e = eff(v); return `<tr data-si="${i}"><td>${esc(v.code)}</td><td>${esc(v.name)}${v.job ? `<br><small class="sub">${esc(v.job)}</small>` : ''}</td>
+      <td><span class="sw"><input type="checkbox" data-sf="on" ${e.off ? '' : 'checked'} ${ro} aria-label="يظهر في جهاز الكاشير"><span></span></span></td>
+      <td><input type="text" maxlength="30" data-sf="name" value="${esc(v.stName || '')}" placeholder="${esc(e.name)}" ${ro} style="min-width:120px;min-height:42px"></td>
+      <td><input type="number" min="0" max="999" data-sf="ord" value="${v.stOrd ?? ''}" placeholder="${e.ord === 999 ? 'آخر' : e.ord + 1}" ${ro} style="width:80px;min-height:42px"></td></tr>`; }).join('')}
+    </table></div>
+    ${adm() ? `<div class="bar"><button id="sSave">حفظ</button><span class="sub" id="pnlMsg"></span></div>
+    <div class="grp">➕ موظف جديد</div>
+    <div class="num"><div><label>كود البصمة</label><input id="nCode" type="number" min="1" max="99999"></div>
+      <div><label>الاسم (زي شيت المرتبات)</label><input id="nName" type="text" maxlength="60"></div>
+      <div><label>الوظيفة</label><input id="nJob" type="text" maxlength="40"></div></div>
+    <button class="ghost" id="nAdd">عمل حساب للموظف</button> <span class="sub" id="nMsg"></span>
+    <p class="sub" style="font-size:12.5px">بيدخل بالكود والرقم السري الافتراضي، وبيتطلب منه يغيّره أول ما يدخل. لو ظهرت رسالة إن التسجيل مقفول: افتحه مؤقتاً من Firebase (Authentication ← Settings ← User actions ← Enable create) وجرّب تاني واقفله بعدها.</p>` : ''}`;
+  if (!adm()) return;
+  B.querySelector('#sSave').onclick = async () => {
+    const before = {}, after = {}, writes = [];
+    B.querySelectorAll('[data-si]').forEach(r => { const v = STAFF[+r.dataset.si], e = eff(v);
+      const off = !r.querySelector('[data-sf="on"]').checked, name = r.querySelector('[data-sf="name"]').value.trim(), ordS = r.querySelector('[data-sf="ord"]').value.trim();
+      const ord = ordS === '' ? '' : Math.max(0, Math.min(999, Math.round(+ordS - 1)));   // المكتوب 1 = أول واحد
+      const old = { off: e.off, name: v.stName || '', ord: v.stOrd ?? '' };
+      if (off !== old.off || name !== old.name || String(ord) !== String(old.ord)) {
+        before[v.code] = { ...old, n: v.name }; after[v.code] = { off, name, ord, n: v.name };
+        writes.push(setDoc(doc(db(), 'staff', v.uid), { stOff: off, stName: name, stOrd: ord }, { merge: true })); } });
+    if (!writes.length) { B.querySelector('#pnlMsg').textContent = 'مفيش تغيير'; return; }
+    await persist(async () => { await Promise.all(writes);
+      await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'staff', before, after, note: '' }); STAFF = null; });
+  };
+  B.querySelector('#nAdd').onclick = async () => {
+    const m = B.querySelector('#nMsg'), code = String(+B.querySelector('#nCode').value || ''), name = B.querySelector('#nName').value.trim(), job = B.querySelector('#nJob').value.trim();
+    if (!code || code === '0' || !name) { m.textContent = 'اكتب الكود والاسم'; return; }
+    if (STAFF.some(v => String(v.code) === code)) { m.textContent = 'الكود ده متسجل لموظف تاني'; return; }
+    m.textContent = 'بعمل الحساب…';
+    try {
+      const app2 = getApps().find(a => a.name === 'panelAcct') || initializeApp(getApp().options, 'panelAcct'), a2 = getAuth(app2);
+      const cr = await createUserWithEmailAndPassword(a2, H.emailFor(code), H.defPass(code)); await signOut(a2);
+      await setDoc(doc(db(), 'staff', cr.user.uid), { code, name, job }, { merge: true });
+      await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'staff', before: {}, after: { [code]: { n: name, added: true } }, note: '' });
+      STAFF = null; await load(); render();
+      ROOT.querySelector('#nMsg').innerHTML = `✔ اتعمل — الدخول بالكود <b>${esc(code)}</b> والرقم السري <b>${esc(H.defPass(code))}</b> (هيتطلب منه يغيّره)`;
+    } catch (e) {
+      m.textContent = e.code === 'auth/admin-restricted-operation' ? '⚠ التسجيل مقفول في Firebase — افتحه مؤقتاً (الخطوات تحت) وجرّب تاني'
+        : e.code === 'auth/email-already-in-use' ? '⚠ الكود ده ليه حساب دخول قبل كده (ممكن موظف قديم) — كلّمني' : '⚠ ' + (e.code || e.message);
+    }
+  };
+}
+async function undoStaff(x) {
+  if (!STAFF) await loadStaff();
+  const writes = [];
+  Object.entries(x.before || {}).forEach(([code, o]) => { const v = STAFF.find(s => String(s.code) === code); if (!v) return;
+    writes.push(setDoc(doc(db(), 'staff', v.uid), { stOff: !!o.off, stName: o.name || '', stOrd: o.ord ?? '' }, { merge: true })); });
+  if (!writes.length) { alert('ده إضافة موظف — مينفعش يترجع من هنا (اقفله من القايمة بدل كده)'); return; }
+  await persist(async () => { await Promise.all(writes);
+    await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'staff', before: x.after, after: x.before, note: 'رجوع' }); STAFF = null; });
+}
+
+/* ---------- الخزنة (المرحلة 3) ---------- panel/cash — كل تقفيلة بتتحفظ بقواعدها، فالتغيير بيمشي على الجديد بس */
+const cashNow = () => ({ ...(window.CASH_DEF || {}), ...(CCUR || {}) });
+function renderCash() {
+  const B = ROOT.querySelector('#pnlBody'), ro = adm() ? '' : 'disabled', C = cashNow();
+  B.innerHTML = `<p class="sub" style="margin:0">قواعد تقفيل الخزنة. التغيير بيمشي على التقفيلات الجديدة بس — كل تقفيلة قديمة محفوظة بقواعدها.</p>
+    <div class="num">
+      <div><label>السماح في العجز/الزيادة (ج)</label><input type="number" min="0" max="1000" step="1" data-c="tol" value="${C.tol}" ${ro}></div>
+      <div><label>الأرضية اللي بتفضل في الدرج (ج)</label><input type="number" min="0" max="100000" step="50" data-c="float" value="${C.float}" ${ro}></div>
+      <div><label>اليوم التشغيلي بيبدأ الساعة (0–23)</label><input type="number" min="0" max="23" data-c="dayStart" value="${C.dayStart}" ${ro}></div>
+    </div>
+    <label class="row"><div><b>الزيادة (فوق السماح) بتتخصم من اللي قفل</b><small>زي العجز بالظبط</small></div><span class="sw"><input type="checkbox" id="cSur" ${C.surplusCharged !== false ? 'checked' : ''} ${ro}><span></span></span></label>
+    <label class="row"><div><b>خصم العجز من المرتب</b><small>لو اشتغل: الخصم بيتضاف للكشف وقت النشر، والموظف بيشوف «بتتخصم من المرتب»</small></div><span class="sw"><input type="checkbox" id="cPay" ${C.toPayroll ? 'checked' : ''} ${ro}><span></span></span></label>
+    <div class="grp">أنواع المصاريف اللي الكاشير بيختار منها (نوع في كل سطر)</div>
+    <textarea id="cExp" rows="5" ${ro}>${esc((C.expTypes || []).join('\n'))}</textarea>
+    <p class="sub" style="font-size:12.5px">«سلفة لموظف» لازم تفضل — مربوطة بتبويب المسحوبات.</p>
+    ${adm() ? '<div class="bar"><button id="cSave">حفظ إعدادات الخزنة</button><span class="sub" id="pnlMsg"></span></div>' : ''}`;
+  if (!adm()) return;
+  B.querySelector('#cSave').onclick = async () => {
+    const v = { tol: +B.querySelector('[data-c="tol"]').value, float: +B.querySelector('[data-c="float"]').value, dayStart: +B.querySelector('[data-c="dayStart"]').value,
+      surplusCharged: B.querySelector('#cSur').checked, toPayroll: B.querySelector('#cPay').checked,
+      expTypes: [...new Set(B.querySelector('#cExp').value.split('\n').map(x => x.trim()).filter(Boolean))] };
+    const err = !(v.tol >= 0 && v.tol <= 1000) ? 'السماح من 0 لـ 1000' : !(v.float >= 0 && v.float <= 100000) ? 'الأرضية من 0 لـ 100000'
+      : !(Number.isInteger(v.dayStart) && v.dayStart >= 0 && v.dayStart <= 23) ? 'بداية اليوم ساعة من 0 لـ 23'
+      : !v.expTypes.length || v.expTypes.length > 20 ? 'أنواع المصاريف من 1 لـ 20' : !v.expTypes.includes('سلفة لموظف') ? '«سلفة لموظف» لازم تفضل في الأنواع' : '';
+    if (err) { B.querySelector('#pnlMsg').innerHTML = `<span class="err">⚠ ${esc(err)}</span>`; return; }
+    if (v.toPayroll && !cashNow().toPayroll && !confirm('هتشغّل خصم عجز الخزنة من المرتب — هيتضاف على الكشوف من النشر الجاي. متأكد؟')) return;
+    await saveCash(v, '');
+  };
+}
+async function saveCash(v, note) {
+  const before = cashNow(), clean = { tol: +v.tol, float: +v.float, dayStart: +v.dayStart, surplusCharged: v.surplusCharged !== false, toPayroll: !!v.toPayroll, expTypes: v.expTypes || [] };
+  await persist(async () => {
+    await setDoc(doc(db(), 'panel', 'cash'), { ...clean, at: serverTimestamp(), by: who() });
+    await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'cash', before, after: clean, note });
+  });
+  window.applyCash && window.applyCash(clean);
+}
+
 async function persist(fn) {
   const msg = () => ROOT.querySelector('#pnlMsg');
   if (msg()) msg().textContent = 'بحفظ…';
@@ -228,8 +356,8 @@ async function persist(fn) {
   }
 }
 
-export async function mountPanel(root, role, def) {
-  ROOT = root; ROLE = role; DEF = def; DRAW = null;
+export async function mountPanel(root, role, def, helpers) {
+  ROOT = root; ROLE = role; DEF = def; H = helpers || {}; DRAW = null; STAFF = null;
   if (!document.getElementById('pnlCss')) { const s = document.createElement('style'); s.id = 'pnlCss'; s.textContent = CSS; document.head.appendChild(s); }
   ROOT.innerHTML = '<div class="card"><p class="sub">جاري التحميل…</p></div>';
   await load(); render();

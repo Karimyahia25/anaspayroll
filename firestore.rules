@@ -283,7 +283,16 @@ service cloud.firestore {
                          && request.resource.data.lateMin is number && request.resource.data.lateMin >= 1 && request.resource.data.lateMin <= 120
                          && request.resource.data.dayStart is int && request.resource.data.dayStart >= 0 && request.resource.data.dayStart <= 23
                          && request.resource.data.sellers is list && request.resource.data.sellers.size() <= 60
-                         && request.resource.data.siren is bool));
+                         && request.resource.data.siren is bool)
+                     // (4/12 — المرحلة 3) panel/cash = قواعد الخزنة (السماح، الأرضية، الزيادة، بداية اليوم، أنواع المصاريف، الخصم من المرتب)
+                     || (pid == 'cash'
+                         && request.resource.data.keys().hasOnly(['tol', 'float', 'surplusCharged', 'dayStart', 'expTypes', 'toPayroll', 'at', 'by'])
+                         && request.resource.data.tol is number && request.resource.data.tol >= 0 && request.resource.data.tol <= 1000
+                         && request.resource.data.float is number && request.resource.data.float >= 0 && request.resource.data.float <= 100000
+                         && request.resource.data.dayStart is int && request.resource.data.dayStart >= 0 && request.resource.data.dayStart <= 23
+                         && request.resource.data.surplusCharged is bool && request.resource.data.toPayroll is bool
+                         && request.resource.data.expTypes is list && request.resource.data.expTypes.size() >= 1 && request.resource.data.expTypes.size() <= 20
+                         && request.resource.data.expTypes.hasAny(['سلفة لموظف'])));
     }
     // سجل التغييرات: بيتكتب بس (مفيش تعديل ولا مسح) — الأدمن وصاحب الصيدلية يقروه
     match /panel_log/{id} {

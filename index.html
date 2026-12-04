@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-B</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-C</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -946,7 +946,7 @@ async function renderCrmDev(){
   let list = [];
   try {
     const snap = await getDocs(collection(db, 'staff'));
-    snap.forEach(d => { const v = d.data(); if (v.name && v.code && v.active !== false && !NO_CLOSE_CODES.includes(String(v.code)) && !NO_CLOSE_NAME.test(v.name)) list.push(v.name); });
+    snap.forEach(d => { const v = d.data(); if (v.name && v.code && v.active !== false && !stHidden(v)) list.push(v.name); });   // (4/12) الإخفاء من لوحة التحكم
     ['د. محمد وجيه', 'أحمد طارق'].forEach(n => { const k = x => String(x).replace(/^د\.?\s*/, '').trim(); if (!list.some(x => k(x) === k(n))) list.push(n); });   // (9/11) من غير تكرار لو الاسم موجود في المرتبات بدون «د.»   // أسماء إضافية لجهاز المتابعة (مش على المرتبات) — 5/11
     list.sort((x, y) => String(x).localeCompare(String(y), 'ar'));
   } catch (e) { $('cdPick').innerHTML = `<p class="err">مقدرتش أقرا أسماء الموظفين: ${esc(e.code || e.message)}${e.code === 'permission-denied' ? ' — حط قواعد Firebase الجديدة الأول' : ''}</p>`; return; }
@@ -1746,11 +1746,11 @@ const advSite = code => (ADVP && !ADVP.loading && ADVP.map[String(code).trim()])
 // القواعد (3/10): الأرضية 500 ج بتفضل في الدرج ومش داخلة في التقفيل.
 // السماح ±20 ج على الفرق اللي السيستم طلّعه، واللي فوقه (عجز أو زيادة) بيتخصم من اللي قفل.
 // كل تقفيلة بتتحفظ بالقواعد اللي اتقفلت بيها (tol / surplusCharged) علشان تغيير الإعداد ميغيّرش اللي فات.
-const CASH = { TOL: 20, FLOAT: 500, SURPLUS_CHARGED: true, DAY_START: 9 };
+let CASH = { TOL: 20, FLOAT: 500, SURPLUS_CHARGED: true, DAY_START: 9 };   // (4/12) بتتغيّر من لوحة التحكم (panel/cash) — ده الافتراضي
 const DENOMS = [200, 100, 50, 20, 10, 5, 1];
 // أنواع المصاريف اللي الكاشير بيختار منها (القايمة دي هي المصدر — أي نوع جديد يتضاف هنا)
-const EXP_TYPES = ['مشتريات خارجية','الدفع لمورد','سلفة لموظف','أخرى'];
-const EXP_NEED_DESC = EXP_TYPES;
+let EXP_TYPES = ['مشتريات خارجية','الدفع لمورد','سلفة لموظف','أخرى'];
+let EXP_NEED_DESC = EXP_TYPES;
 // دي مش مصاريف تشغيل — فلوس بضاعة أو سلف، وبتتجمع لوحدها في التقرير
 // (الأسماء القديمة متسابة علشان التقفيلات اللي اتسجلت قبل 5/10)
 const EXP_GOODS = ['مشتريات خارجية','الدفع لمورد','سلفة لموظف','دفع لمورد (فاتورة)','مستورد'];
@@ -1949,6 +1949,12 @@ const NO_CLOSE_CODES = ['79', '82', '84', '85', '47', '80', '81', '72', '19'];  
 const NO_CLOSE_NAME = /youssef|yousef|يوسف/i;
 const STATION_ORDER = [['76', 'ا عبدربه'], ['19', 'د اسراء'], ['63', 'د عادل'], ['70', 'ا آيـه'],
   ['38', 'ا إيمان'], ['9', 'ا احمد علي'], ['78', 'ا العربي'], ['72', 'ا جمال']];
+/* (4/12) لوحة التحكم ← الموظفين: staff/{uid}.stOff (مخفي من جهاز الكاشير ومتابعة العملاء) · stName (الاسم في الجهاز) · stOrd (الترتيب).
+   مش متحدد على الموظف = القوايم اللي فوق زي ما كانت. */
+const stHidden = v => v.stOff != null ? !!v.stOff : (NO_CLOSE_CODES.includes(String(v.code)) || NO_CLOSE_NAME.test(v.name || ''));
+const stOrd = v => { if (v.stOrd != null && v.stOrd !== '') return +v.stOrd; const i = STATION_ORDER.findIndex(o => o[0] === String(v.code)); return i < 0 ? 999 : i; };
+const stName = v => v.stName || (STATION_ORDER.find(o => o[0] === String(v.code)) || [])[1] || v.name;
+window.ST_DEF = { stHidden, stOrd, stName };
 // (9/11، طلبه) نفس حساب الكاشير بيفتح التقفيل والدليفري والطلبية ومتابعة العملاء من غير خروج — كل تبويب بيتحمّل أول ما تدوس عليه وبيفضل محفوظ
 let ST_ORD = false, ST_CRM = false;
 window.stTab = n => {
@@ -1970,10 +1976,9 @@ async function renderStation(){
   try {
     const snap = await getDocs(collection(db, 'staff'));
     STAFFL = []; snap.forEach(d => { const v = d.data();
-      if (v.code && !NO_CLOSE_CODES.includes(String(v.code)) && !NO_CLOSE_NAME.test(v.name || '')) STAFFL.push({ uid: d.id, ...v }); });
-    // الاسم اللي بيظهر في القايمة وبيتسجل على التقفيلة + الترتيب (طلب 5/10)، والباقي بعدهم بالأبجدية
-    STAFFL.forEach(x => { const i = STATION_ORDER.findIndex(o => o[0] === String(x.code));
-      x.ord = i < 0 ? 999 : i; if (i >= 0) x.name = STATION_ORDER[i][1]; });
+      if (v.code && !stHidden(v)) STAFFL.push({ uid: d.id, ...v }); });
+    // الاسم اللي بيظهر في القايمة وبيتسجل على التقفيلة + الترتيب (طلب 5/10)، والباقي بعدهم بالأبجدية — (4/12) من لوحة التحكم
+    STAFFL.forEach(x => { x.ord = stOrd(x); x.name = stName(x); });
     STAFFL.sort((a, b) => a.ord - b.ord || String(a.name).localeCompare(String(b.name), 'ar'));
   } catch (e) { $('cashBox').innerHTML = `<p class="err">مقدرتش أقرا أسماء الموظفين: ${esc(e.code || e.message)}</p>`; return; }
   $('cashBox').innerHTML = ''; cashEmp();
@@ -2482,7 +2487,7 @@ window.cashExport = async () => {
 /* ---------- ربط خصومات الخزنة بالمرتب ---------- */
 // بيتحسب وقت النشر من التقفيلات اللي يومها التشغيلي جوه دورة المرتب
 // قرار د. يحيى 30/10: عجز الخزنة مش بيتخصم من المرتب لحد إشعار تاني (true = يرجع الخصم)
-const CASH_TO_PAYROLL = false;
+let CASH_TO_PAYROLL = false;   // (4/12) بيتغيّر من لوحة التحكم (panel/cash.toPayroll)
 let CASHP = null;
 const isoLocal = d => `${d.getFullYear()}-${d2(d.getMonth() + 1)}-${d2(d.getDate())}`;
 const cashKey = P => P && P.ps && P.pe ? isoLocal(P.ps) + '|' + isoLocal(P.pe) : '';
@@ -2600,7 +2605,19 @@ let FEAT = {};
 const featOn = k => FEAT[k] !== false;
 async function loadFeatures(){
   try { const s = await getDoc(doc(db, 'panel', 'config')); FEAT = (s.exists() && s.data().features) || {}; } catch (e) { FEAT = {}; }   // قواعد لسه متنشرتش = كله شغّال
+  try { const s = await getDoc(doc(db, 'panel', 'cash')); if (s.exists()) applyCash(s.data()); } catch (e) {}                              // (4/12) الخزنة
 }
+/* (4/12) لوحة التحكم ← الخزنة: السماح · الأرضية · الزيادة بتتخصم؟ · بداية اليوم · أنواع المصاريف · الخصم من المرتب. كل تقفيلة بتتحفظ بقواعدها فاللي فات مبيتغيرش. */
+const CASH_DEF = { tol: 20, float: 500, surplusCharged: true, dayStart: 9, expTypes: ['مشتريات خارجية','الدفع لمورد','سلفة لموظف','أخرى'], toPayroll: false };
+window.CASH_DEF = CASH_DEF;
+function applyCash(c){
+  const v = { ...CASH_DEF, ...(c || {}) };
+  CASH = { TOL: +v.tol, FLOAT: +v.float, SURPLUS_CHARGED: v.surplusCharged !== false, DAY_START: +v.dayStart };
+  EXP_TYPES = Array.isArray(v.expTypes) && v.expTypes.length ? v.expTypes.slice() : CASH_DEF.expTypes.slice();
+  if (!EXP_TYPES.includes('سلفة لموظف')) EXP_TYPES.splice(EXP_TYPES.length - 1, 0, 'سلفة لموظف');   // السلفة مربوطة بتبويب المسحوبات — لازم تفضل
+  EXP_NEED_DESC = EXP_TYPES; CASH_TO_PAYROLL = v.toPayroll === true;
+}
+window.applyCash = applyCash;
 window.applyFeatures = (f) => {
   if (f) FEAT = f;
   FEAT_DEF.forEach(d => d.ids.forEach(id => { const el = $(id); if (el) el.style.display = featOn(d.k) ? '' : 'none'; }));
@@ -2612,7 +2629,7 @@ window.applyFeatures = (f) => {
 let PNL_ON = false;
 async function openPanel(){
   if (PNL_ON) return; PNL_ON = true;
-  try { const m = await import('./sections/panel.js?v=2'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF); }
+  try { const m = await import('./sections/panel.js?v=3'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF, { emailFor, defPass, DOMAIN }); }
   catch (e) { PNL_ON = false; $('panelRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل لوحة التحكم: ${esc(e.code || e.message)}</div></div>`; }
 }
 
