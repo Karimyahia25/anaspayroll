@@ -267,6 +267,23 @@ service cloud.firestore {
       allow read:  if isAdmin() || isViewer();
       allow write: if isAdmin() || (isFeeder() && doc.matches('bundle_.*'));
     }
+    // ===== (4/12) لوحة التحكم: تشغيل/إيقاف الخواص =====
+    // panel/config = {features: {اسم: true/false}, at, by}. أي حد داخل يقرا (علشان التبويبات المقفولة تختفي عنده) — الأدمن بس يكتب.
+    match /panel/{pid} {
+      allow read:  if request.auth != null;
+      allow write: if isAdmin() && pid == 'config'
+                    && request.resource.data.keys().hasOnly(['features', 'at', 'by'])
+                    && request.resource.data.features is map
+                    && request.resource.data.at == request.time;
+    }
+    // سجل التغييرات: بيتكتب بس (مفيش تعديل ولا مسح) — الأدمن وصاحب الصيدلية يقروه
+    match /panel_log/{id} {
+      allow read:   if isAdmin() || isViewer();
+      allow create: if isAdmin()
+                    && request.resource.data.keys().hasOnly(['at', 'by', 'before', 'after', 'note'])
+                    && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
     match /settings/{doc} {
       allow read:  if isAdmin() || isViewer();
       allow write: if isAdmin();

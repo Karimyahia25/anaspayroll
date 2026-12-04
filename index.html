@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-01-B</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-A</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -912,12 +912,13 @@ onAuthStateChanged(auth, async user => {
   $('emp').classList.toggle('stn', ROLE === 'cashier');
   idleReset();                                   // بعد ما الدور اتعرف — قبل كده الكاشير كان بيتقفل بعد 15 دقيقة
   DASH = { periods: [], staff: [], rows: [], period: null };
-  if (ROLE === 'admin' || ROLE === 'viewer') { $('adm').classList.remove('hide'); renderAdmin(); }
-  else if (ROLE === 'cashier') { $('emp').classList.remove('hide'); await renderStation(); }
+  PNL_ON = false; await loadFeatures();          // (4/12) لوحة التحكم: الخواص المقفولة
+  if (ROLE === 'admin' || ROLE === 'viewer') { $('adm').classList.remove('hide'); renderAdmin(); applyFeatures(); }
+  else if (ROLE === 'cashier') { $('emp').classList.remove('hide'); await renderStation(); applyFeatures(); }
   // (12/11، طلبه) حسابات buyer و crm و delivery اتلغت — الكاشير فيه التبويبات الأربعة (التقفيل · الدليفري · الطلبية · متابعة العملاء)
   else if (ROLE === 'retired') { try { sessionStorage.setItem('loginMsg', 'الحساب ده اتلغى. ادخل بحساب الكاشير (cashier) — فيه التقفيل والدليفري والطلبية ومتابعة العملاء.'); } catch(e){} signOut(auth); }
   else if (ROLE === 'driver') { renderDriverApp(DRV_ACCT); }
-  else { $('emp').classList.remove('hide'); await renderEmp(); }
+  else { $('emp').classList.remove('hide'); await renderEmp(); applyFeatures(); }
 });
 
 /* ================= جهاز متابعة العملاء المشترك (29/10): الموظف بيختار اسمه بس ================= */
@@ -2579,6 +2580,42 @@ window.tileInfo = (kind, box) => {
   el.scrollIntoView({ behavior:'smooth', block:'nearest' });
 };
 
+/* ================= (4/12) لوحة التحكم: تشغيل/إيقاف الخواص =================
+   panel/config.features = {مفتاح: false} ← التبويبات دي بتختفي عند الكل. مفتاح مش موجود = شغّال (القديم بيفضل زي ما هو).
+   ids = أزرار التبويبات: at = لوحة المدير/الاطلاع، et = الموظف، stT = جهاز الكاشير. */
+const FEAT_DEF = [
+  { k: 'sales', g: 'الإدارة والفلوس', label: 'المبيعات والتقييم', desc: 'تبويب المبيعات والتقييم للمدير + «مبيعاتي» عند الموظف', ids: ['at4', 'et5'] },
+  { k: 'overtime', g: 'الإدارة والفلوس', label: 'الوقت الإضافي', desc: 'طلبات الإضافي وموافقتها', ids: ['at5'] },
+  { k: 'permits', g: 'الإدارة والفلوس', label: 'الأذونات', desc: 'طلبات الإذن والأجازة الاستثنائية', ids: ['at6'] },
+  { k: 'cash', g: 'الإدارة والفلوس', label: 'الخزنة وتقفيل الشيفتات', desc: 'تبويب الخزنة + «تقفيل الخزنة» عند الموظف وفي جهاز الكاشير', ids: ['at7', 'et7', 'stT0'] },
+  { k: 'advances', g: 'الإدارة والفلوس', label: 'المسحوبات', desc: 'تسجيل سلف ومسحوبات الموظفين', ids: ['at11'] },
+  { k: 'queries', g: 'الإدارة والفلوس', label: 'استفسارات الموظفين', desc: 'الأسئلة اللي الموظفين بيبعتوها على كشوفهم', ids: ['at3'] },
+  { k: 'stock', g: 'التشغيل', label: 'المخزون', desc: 'تحليل المخزون والقرارات', ids: ['at8'] },
+  { k: 'order', g: 'التشغيل', label: 'طلبية النواقص', desc: 'الطلبية للمدير وفي جهاز الكاشير', ids: ['at10', 'stT2'] },
+  { k: 'customers', g: 'التشغيل', label: 'متابعة العملاء', desc: 'قوايم المتابعة + «عملائي» عند الموظف وفي جهاز الكاشير', ids: ['at9', 'et8', 'stT3'] },
+  { k: 'delivery', g: 'التشغيل', label: 'الدليفري', desc: 'متابعة التوصيل للمدير وفي جهاز الكاشير', ids: ['at12', 'stT1'] },
+  { k: 'whatsapp', g: 'التشغيل', label: 'واتساب', desc: 'تبويب الواتساب (التذكير والردود)', ids: ['at13'] },
+];
+let FEAT = {};
+const featOn = k => FEAT[k] !== false;
+async function loadFeatures(){
+  try { const s = await getDoc(doc(db, 'panel', 'config')); FEAT = (s.exists() && s.data().features) || {}; } catch (e) { FEAT = {}; }   // قواعد لسه متنشرتش = كله شغّال
+}
+window.applyFeatures = (f) => {
+  if (f) FEAT = f;
+  FEAT_DEF.forEach(d => d.ids.forEach(id => { const el = $(id); if (el) el.style.display = featOn(d.k) ? '' : 'none'; }));
+  const req = $('et6'); if (req) req.style.display = (featOn('overtime') || featOn('permits')) ? '' : 'none';   // «طلباتي» = الإضافي + الأذونات
+  // لو التبويب المفتوح اتقفل ← افتح أول تبويب ظاهر
+  document.querySelectorAll('.tabs').forEach(tb => { const on = tb.querySelector('button.on');
+    if (on && on.style.display === 'none') { const first = [...tb.querySelectorAll('button')].find(b => b.style.display !== 'none'); if (first) first.click(); } });
+};
+let PNL_ON = false;
+async function openPanel(){
+  if (PNL_ON) return; PNL_ON = true;
+  try { const m = await import('./sections/panel.js?v=1'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF); }
+  catch (e) { PNL_ON = false; $('panelRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل لوحة التحكم: ${esc(e.code || e.message)}</div></div>`; }
+}
+
 /* ================= لوحة الإدارة والاطلاع ================= */
 let ROLE = 'emp', DASH = { periods: [], staff: [], rows: [], period: null };
 
@@ -2600,6 +2637,7 @@ function renderAdmin(){
     <button id="at9" onclick="atab(9)">العملاء</button>
     <button id="at10" onclick="atab(10)">🛒 الطلبية</button>
     <button id="at12" onclick="atab(12)">🛵 الدليفري</button>
+    <button id="at14" onclick="atab(14)">⚙ لوحة التحكم</button>
     ${isAdm ? `<button id="at13" onclick="atab(13)">💬 واتساب</button>
     <button id="at1" onclick="atab(1)">نشر كشف جديد</button>
     <button id="at2" onclick="atab(2)">الموظفين</button>
@@ -2615,6 +2653,7 @@ function renderAdmin(){
   <div id="ap9" class="hide"><div id="crmRoot"></div></div>
   <div id="ap10" class="hide"><div id="orderRoot"></div></div>
   <div id="ap12" class="hide"><div id="drvAccts"></div><div id="delRoot"></div></div>
+  <div id="ap14" class="hide"><div id="panelRoot"></div></div>
   ${isAdm ? `
   <div id="ap13" class="hide"><div id="waRoot"></div></div>
   <div id="ap1" class="card hide">${adminUploadUI()}</div>
@@ -2820,10 +2859,12 @@ async function openOrder(){
 }
 
 window.atab = n => {
-  [0,4,5,6,7,11,8,9,10,12,13,1,2,3].forEach(i => { const p = $('ap'+i), t = $('at'+i);
+  { const d = FEAT_DEF.find(x => x.ids.includes('at' + n)); if (d && !featOn(d.k)) n = 0; }   // (4/12) تبويب مقفول من لوحة التحكم (لينك ?tab=)
+  [0,4,5,6,7,11,8,9,10,12,13,14,1,2,3].forEach(i => { const p = $('ap'+i), t = $('at'+i);
     if (p) p.classList.toggle('hide', i !== n); if (t) t.classList.toggle('on', i === n); });
   $('perBox').style.display = (n === 0 || n === 4) ? '' : 'none';
   if ((n === 0 || n === 4) && !DASH.periods.length) loadDash();
+  if (n === 14) openPanel();
   if (n === 2) loadStaff(); if (n === 3) loadQ(); if (n === 5) otAdmin(); if (n === 6) pmAdmin(); if (n === 7) cashAdmin(); if (n === 11) advAdmin(); if (n === 8) openInventory(); if (n === 9) openCustomers(); if (n === 10) openOrder(); if (n === 12) openDelivery(); if (n === 13) { openWhatsApp(); setTimeout(() => window.waSeen && window.waSeen(), 0); }
 };
 
