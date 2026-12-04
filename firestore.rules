@@ -269,18 +269,27 @@ service cloud.firestore {
     }
     // ===== (4/12) لوحة التحكم: تشغيل/إيقاف الخواص =====
     // panel/config = {features: {اسم: true/false}, at, by}. أي حد داخل يقرا (علشان التبويبات المقفولة تختفي عنده) — الأدمن بس يكتب.
+    // (4/12 — المرحلة 2) panel/delivery = إعدادات الدليفري (المناطق، العمولة، الوقت، أسماء الموظفين، الصفارة) — الشاشة والمندوب والسيرفر بيقروها
     match /panel/{pid} {
       allow read:  if request.auth != null;
-      allow write: if isAdmin() && pid == 'config'
-                    && request.resource.data.keys().hasOnly(['features', 'at', 'by'])
-                    && request.resource.data.features is map
-                    && request.resource.data.at == request.time;
+      allow write: if isAdmin() && request.resource.data.at == request.time
+                    && ((pid == 'config'
+                         && request.resource.data.keys().hasOnly(['features', 'at', 'by'])
+                         && request.resource.data.features is map)
+                     || (pid == 'delivery'
+                         && request.resource.data.keys().hasOnly(['zones', 'promiseMin', 'lateMin', 'dayStart', 'sellers', 'siren', 'at', 'by'])
+                         && request.resource.data.zones is list && request.resource.data.zones.size() >= 1 && request.resource.data.zones.size() <= 30
+                         && request.resource.data.promiseMin is number && request.resource.data.promiseMin >= 5 && request.resource.data.promiseMin <= 180
+                         && request.resource.data.lateMin is number && request.resource.data.lateMin >= 1 && request.resource.data.lateMin <= 120
+                         && request.resource.data.dayStart is int && request.resource.data.dayStart >= 0 && request.resource.data.dayStart <= 23
+                         && request.resource.data.sellers is list && request.resource.data.sellers.size() <= 60
+                         && request.resource.data.siren is bool));
     }
     // سجل التغييرات: بيتكتب بس (مفيش تعديل ولا مسح) — الأدمن وصاحب الصيدلية يقروه
     match /panel_log/{id} {
       allow read:   if isAdmin() || isViewer();
       allow create: if isAdmin()
-                    && request.resource.data.keys().hasOnly(['at', 'by', 'before', 'after', 'note'])
+                    && request.resource.data.keys().hasOnly(['at', 'by', 'sec', 'before', 'after', 'note'])
                     && request.resource.data.at == request.time;
       allow update, delete: if false;
     }
@@ -336,7 +345,7 @@ service cloud.firestore {
                     && request.resource.data.status == 'PENDING'
                     && request.resource.data.endTime == null
                     && request.resource.data.driverName is string && request.resource.data.driverName != ''
-                    && request.resource.data.zone in ['داخل المعمورة الشاطئ', 'خارج المعمورة']
+                    && request.resource.data.zone is string && request.resource.data.zone.size() >= 1 && request.resource.data.zone.size() <= 60   // (4/12) المناطق من لوحة التحكم
                     && request.resource.data.orderValue is number
                     && request.resource.data.orderValue >= 0
                     && request.resource.data.orderValue < 100000

@@ -9,29 +9,35 @@ import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, orderBy, limit, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getDoc, getDocs, onSnapshot } from "./rc.js?v=1";
+import { DCFG_DEFAULT, loadDcfg, tools } from "./dcfg.js?v=1";   // (4/12) إعدادات الدليفري من لوحة التحكم
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const N = n => (n == null || isNaN(n)) ? '—' : Math.round(n).toLocaleString('en-US');
 const M = n => N(n) + ' ج';
-const MIN = 60000, BATCH_GAP = 5 * MIN, LATE_SINGLE = 20 * MIN, LATE_BATCH = 30 * MIN, PROMISE = 30 * MIN;
-const EMPLOYEES = ['عبد ربه', 'اسراء', 'عادل', 'ايه', 'ايمان', 'د*أنس', 'كريم', 'طارق', 'العربي'];
-const ZONES = ['داخل المعمورة الشاطئ', 'خارج المعمورة'];
+const MIN = 60000, BATCH_GAP = 5 * MIN, LATE_BATCH = 30 * MIN;
 const DEF_DRIVERS = ['عبدالله', 'عزوز'];
-const COMM_OUT = 5;   // (2/11، طلبه) عمولة الدليفري على كل أوردر اتسلّم خارج المعمورة
-const isOut = o => o.zone === 'خارج المعمورة';
-const commFor = zone => zone === 'خارج المعمورة' ? COMM_OUT : 0;
-const commOf = o => o.comm != null ? o.comm : commFor(o.zone);   // المتخزنة وقت التسليم، وللقديم بالسعر الحالي
+/* (4/12) المناطق والعمولة ووعد الوقت والتنبيه وبداية اليوم وأسماء الموظفين والصفارة = من لوحة التحكم (sections/dcfg.js).
+   isOut = منطقة مالهاش وعد وقت ولا تنبيه تأخير (عند أنس: خارج المعمورة) · paid = الأوردر عليه عمولة للمندوب */
+let T = tools(DCFG_DEFAULT), LATE_SINGLE = T.LATE_SINGLE, PROMISE = T.PROMISE, EMPLOYEES = DCFG_DEFAULT.sellers, DAY_H = T.DAY_H;
+const setCfg = C => { T = tools(C); LATE_SINGLE = T.LATE_SINGLE; PROMISE = T.PROMISE; EMPLOYEES = C.sellers; DAY_H = T.DAY_H; };
+const isOut = o => T.noLate(o);
+const commFor = zone => T.commFor(zone);
+const commOf = o => T.commOf(o);   // المتخزنة وقت التسليم، وللقديم بالسعر الحالي
+const paid = o => commOf(o) > 0;
+const commTxt = () => T.zones.filter(z => z.c).map(z => `${z.n} ${z.c} ج`).join('، ') || 'مفيش منطقة عليها عمولة';
+const zBadge = o => { const z = T.zoneOf(o.zone), c = commOf(o); return `${z.late ? '📍' : '🧭'} ${esc(z.s || z.n || '—')}${c ? ` · 💰${c}` : ''}`; };
+const zoneBtns = (sel, attr, lock) => T.zones.map(z => `<button type="button" ${lock ? 'disabled' : ''} data-${attr}="${esc(z.n)}" class="${z.late ? 'in' : 'out'} ${sel === z.n ? 'on' : ''}"><span class="ic">${z.late ? '📍' : '🧭'}</span><span><b>${esc(z.n)}</b><small>${z.c ? `عمولة الدليفري ${z.c} ج` : 'من غير عمولة'}</small></span></button>`).join('');
 
 const dayKey = ts => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(ts));
 const timeStr = ts => ts ? new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' }).format(new Date(ts)) : '—';
-const opDay = ts => dayKey(ts - 9 * 3600e3);   // (2/11) اليوم التشغيلي 9ص → 9ص (زي الخزنة): الشيفت اللي بيعدّي نص الليل يفضل في يوم واحد
+const opDay = ts => dayKey(ts - DAY_H * 3600e3);   // (2/11) اليوم التشغيلي 9ص → 9ص (زي الخزنة): الشيفت اللي بيعدّي نص الليل يفضل في يوم واحد
 const addDay = (k, n) => { const [y, m, d] = k.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const cairoHour = ts => +new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hour12: false }).format(new Date(ts));
 function cairoStart(k) {   // بداية اليوم التشغيلي k (9 الصبح بتوقيت القاهرة) بالـ ms
   const [y, m, d] = k.split('-').map(Number);
-  for (const h of [6, 7]) { const t = Date.UTC(y, m - 1, d, h); if (cairoHour(t) === 9) return t; }
-  return Date.UTC(y, m - 1, d, 7);
+  for (const h of [DAY_H - 3, DAY_H - 2]) { const t = Date.UTC(y, m - 1, d, h); if (cairoHour(t) === DAY_H) return t; }
+  return Date.UTC(y, m - 1, d, DAY_H - 2);
 }
 const dayLbl = ts => { const k = opDay(ts); return `${+k.slice(8)}/${+k.slice(5, 7)}`; };
 const dateStr = ts => { const [y, m, d] = dayKey(ts).split('-'); return `${+d}/${+m}`; };
@@ -406,20 +412,14 @@ function checkDelivered() {   // (11/11) مندوب ضغط «سلّمت للعم
 let SEEN = null;   // الأوردرات المفتوحة اللي شفناها (أول تحميل مبيرنش)
 function checkNew() {
   const ids = new Set(OPEN.keys());
-  if (SEEN) { let n = 0; ids.forEach(id => { if (!SEEN.has(id)) { const o = OPEN.get(id); if (o && !o.driverName && o.source === 'pos') n++; } }); if (n) siren(); }
+  if (SEEN) { let n = 0; ids.forEach(id => { if (!SEEN.has(id)) { const o = OPEN.get(id); if (o && !o.driverName && o.source === 'pos') n++; } }); if (n && T.C.siren) siren(); }
   SEEN = ids;
 }
 let TRK = { enabled: true }, LIVE = { enabled: true }, LOC = new Map(), DLV = null;   // LIVE = زرار الأدمن للتتبع المباشر (deliv_cfg/live) · LOC = مواقع المناديب المباشرة (deliv_loc)
 
 /* ---------- اقتراح المنطقة من عنوان العميل (تجربة 2/11 — الكاشير يغيّره عادي، ودقته بتظهر في الإحصائيات) ---------- */
 const nrm = t => String(t || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652]/g, '');
-const OUT_KW = ['بلد', 'اصلاح', 'مندره', 'ابو قير', 'ابوقير', 'سموحه', 'بيطاش', 'سيوف', 'عجمي', 'وادي القمر', 'عصافره', 'ميامي', 'منتزه', 'سيدي بشر', 'هانوفيل', 'شماعه'];
-function suggestZone(district) {
-  const t = nrm(district); if (!t || t === '0') return '';
-  if (OUT_KW.some(k => t.includes(k))) return ZONES[1];
-  if (t.includes('شاط') || t.includes('معمور')) return ZONES[0];
-  return '';
-}
+function suggestZone(district) { return T.suggest(district); }   // (4/12) الكلمات لكل منطقة من لوحة التحكم
 
 /* ---------- البيانات ---------- */
 const rebuild = () => { const m = new Map(OPEN); DONE.forEach((v, k) => m.set(k, v)); ORDERS = [...m.values()]; };
@@ -442,7 +442,7 @@ function periodRange() {
 }
 function filtered() {
   const [a, b] = periodRange();
-  return pool().filter(o => { const k = opDay(o.endTime); return k >= a && k <= b && (!ST.driver || o.driverName === ST.driver) && (!ST.zone || (o.zone || ZONES[0]) === ST.zone); });
+  return pool().filter(o => { const k = opDay(o.endTime); return k >= a && k <= b && (!ST.driver || o.driverName === ST.driver) && (!ST.zone || (o.zone || (T.zones[0] || {}).n) === ST.zone); });
 }
 async function fetchRange(a, b) {
   const st = cairoStart(a), en = cairoStart(addDay(b, 1)) - 1;
@@ -481,7 +481,7 @@ function driverStats(list, bm) {
     const t = totMs(o) / MIN;
     x.c++; x.tms += totMs(o); x.val += o.orderValue || 0;
     if (endSrc(o) === 'app') { x.rn++; x.rms += rideMs(o, bm.get(o.id)); }   // وقت الخروج→التسليم من ضغطة التطبيق بس
-    if (isOut(o)) { x.out++; x.outVal += o.orderValue || 0; x.comm += commOf(o); }
+    if (paid(o)) { x.out++; x.outVal += o.orderValue || 0; x.comm += commOf(o); }
     x.b[t < 10 ? 0 : t < 15 ? 1 : t < 20 ? 2 : t <= 30 ? 3 : 4]++;
   });
   return [...m.values()].sort((a, b) => b.c - a.c);
@@ -542,8 +542,7 @@ function formHtml() {
   <div class="fld"><label class="lbl b">المنطقة والنطاق <span class="req">* (إجباري — لازم تختار واحدة)</span></label>
     ${lock ? '<p class="hint2">القيمة والمنطقة اتقفلوا بعد تأكيد المندوب — لو غلط اطلب من الأدمن يعدّلهم.</p>' : ''}
     <div class="zones" id="dZone">
-      <button type="button" ${lock ? 'disabled' : ''} data-z="${ZONES[0]}" class="in ${d.zone === ZONES[0] ? 'on' : ''}"><span class="ic">📍</span><span><b>داخل المعمورة الشاطئ</b><small>من غير عمولة</small></span></button>
-      <button type="button" ${lock ? 'disabled' : ''} data-z="${ZONES[1]}" class="out ${d.zone === ZONES[1] ? 'on' : ''}"><span class="ic">🧭</span><span><b>خارج المعمورة</b><small>عمولة الدليفري ${COMM_OUT} ج</small></span></button></div></div>
+      ${zoneBtns(d.zone, 'z', lock)}</div></div>
   <div class="fld g2"><div><label class="lbl">قيمة الطلب</label><input id="dVal" type="number" inputmode="decimal" min="0" step="0.5" placeholder="0.00" ${lock ? 'disabled' : ''} value="${d.val}"></div>
     <div><label class="lbl">فكة إضافية للطلب</label><input id="dChg" type="number" inputmode="decimal" min="0" step="0.5" placeholder="0.00" value="${d.chg}"></div></div>
   <div class="fld"><label class="lbl">طريقة الدفع الخاصة بالطلب</label><div class="pays">
@@ -574,7 +573,7 @@ function liveHtml(act) {
       <div class="rd"><span data-ride="${t0(o)}">${rideTxt(now - t0(o))}</span><br><span data-wt="${dl}">${wtTxt(now - dl)}</span></div>
       <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
-      <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${out ? `🧭 خارج · 💰${COMM_OUT}` : '📍 داخل'}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${mp ? `<a class="mapl" href="${mp}" target="_blank" rel="noopener" title="مكان التسليم${o.deliveredLoc.acc ? ' (دقة ±' + o.deliveredLoc.acc + ' م)' : ''}">🗺 مكان التسليم</a>` : `<span class="nt" title="اتسلّم من غير موقع">📍✖</span>`}${placeChip(o)}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}</div>
+      <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${mp ? `<a class="mapl" href="${mp}" target="_blank" rel="noopener" title="مكان التسليم${o.deliveredLoc.acc ? ' (دقة ±' + o.deliveredLoc.acc + ' م)' : ''}">🗺 مكان التسليم</a>` : `<span class="nt" title="اتسلّم من غير موقع">📍✖</span>`}${placeChip(o)}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}</div>
       ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">💰 استلمت الفلوس — قفل</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
     }
     return `<div class="oc tile ${cls}" data-id="${o.id}" data-start="${o.startTime}" data-bs="${o.startTime}" data-th="${PROMISE}" data-as="${t0(o)}" data-out="${out ? 1 : 0}" data-batch="${b.batch ? 1 : 0}">
@@ -583,7 +582,7 @@ function liveHtml(act) {
       <div class="rd" data-rd>خرج من ${ride} د</div>
       <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
-      <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${out ? `🧭 خارج · 💰${COMM_OUT}` : '📍 داخل'}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}${o.posEndTime ? '<span class="nt" title="اتقفل في السيستم">✅</span>' : ''}${placeChip(o)}</div>
+      <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}${o.posEndTime ? '<span class="nt" title="اتقفل في السيستم">✅</span>' : ''}${placeChip(o)}</div>
       ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">✔ تسليم</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
   });
   const outCards = [], needCards = [];
@@ -624,7 +623,7 @@ function todayHtml() {
   return `<div class="ctl"><select data-tdrv aria-label="الطيار"><option value="">كل الطيارين (${N(all.length)})</option>${names.map(d => `<option value="${esc(d)}" ${ST.todayDrv === d ? 'selected' : ''}>${esc(nm(d))} (${N(all.filter(o => o.driverName === d).length)})</option>`).join('')}</select></div>
   <div class="tw"><table><tr><th>سُلّم للعميل</th><th>اتقفل</th><th>من الفاتورة للتسليم</th><th class="l">الطيار</th><th class="l">العميل</th><th>القيمة</th><th>الدفع</th><th class="l">البائع (فارما فلاي)</th><th class="l">أكّد على المندوب</th><th>الموقع</th></tr>
   ${list.map(o => `<tr><td>${o.deliveredAt ? '<b>' + timeStr(o.deliveredAt) + '</b>' : '—'}</td><td>${timeStr(o.endTime)}</td><td>${o.deliveredAt ? durMin(o.deliveredAt - o.startTime) : '—'}</td><td class="l">${esc(nm(o.driverName))}</td><td class="l">${esc(o.customerName || '—')}</td><td>${M(o.orderValue)}</td><td>${o.isVisa ? 'فيزا' : o.isVodafoneCash ? 'فودافون' : 'كاش'}</td><td class="l">${esc(sellerOf(o))}</td><td class="l">${esc(confOf(o))}</td><td>${locCell(o)}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">مفيش أوردرات اتقفلت من 9 الصبح</td></tr>'}</table></div>
-  <p class="sub">${N(list.length)} أوردر اتقفل النهارده (من 9 الصبح)${ST.todayDrv ? ' للطيار ' + esc(nm(ST.todayDrv)) : ''} · ${N(withLoc)} منهم بموقع تسليم. «سُلّم للعميل» = لحظة ضغط المندوب من موبايله، و«اتقفل» = لحظة قفل الكاشير بعد الفلوس. الأوردر اللي اتقفل من الكاشير مباشرة (من غير المندوب) مفيهوش وقت ولا موقع.</p>`;
+  <p class="sub">${N(list.length)} أوردر اتقفل النهارده (من ${DAY_H} الصبح)${ST.todayDrv ? ' للطيار ' + esc(nm(ST.todayDrv)) : ''} · ${N(withLoc)} منهم بموقع تسليم. «سُلّم للعميل» = لحظة ضغط المندوب من موبايله، و«اتقفل» = لحظة قفل الكاشير بعد الفلوس. الأوردر اللي اتقفل من الكاشير مباشرة (من غير المندوب) مفيهوش وقت ولا موقع.</p>`;
 }
 const rideTxt = ms => `🛵 خرج من ${Math.max(0, Math.floor(ms / MIN))} د`;   // (12/11، طلبه) بيفضل ظاهر حتى بعد ما المندوب يسلّم للعميل
 const wtTxt = ms => `⏳ مستني الفلوس من ${Math.max(0, Math.floor(ms / MIN))} د`;
@@ -664,8 +663,7 @@ function asgCard(o, now) {
       <input type="url" dir="ltr" data-asl="${o.id}" value="${esc(a.loc || '')}" placeholder="🔗 لينك موقع العميل (لو بعته واتساب) — اختياري" style="width:100%;margin:6px 0;min-height:42px">
       <button type="button" class="brnbtn" data-brn="${o.id}">🏷 خصم عميل (من الفرع)</button>
       <div class="zones" data-asz="${o.id}">
-        <button type="button" data-az="${ZONES[0]}" class="in ${zsel === ZONES[0] ? 'on' : ''}"><span class="ic">📍</span><span><b>داخل المعمورة الشاطئ</b><small>من غير عمولة</small></span></button>
-        <button type="button" data-az="${ZONES[1]}" class="out ${zsel === ZONES[1] ? 'on' : ''}"><span class="ic">🧭</span><span><b>خارج المعمورة</b><small>عمولة الدليفري ${COMM_OUT} ج</small></span></button></div>
+        ${zoneBtns(zsel, 'az', false)}</div>
       <div class="btns"><button class="fin tq" data-asgo="${o.id}">🛵 تأكيد وبدء التوصيل</button><button class="del rd" data-rm="${o.id}">🗑 حذف</button></div></div>` : ''}</div>`;
 }
 
@@ -673,7 +671,7 @@ async function assign(id) {
   const o = findOrder(id); if (!o) return;
   const a = ASG[id] || {}, sug = suggestZone(o.district), zone = a.zone !== undefined ? a.zone : sug;
   if (!a.drv) { toast('اختار المندوب الأول'); return; }
-  if (!zone) { toast('لازم تختار المنطقة: داخل أو خارج المعمورة'); const z = ROOT.querySelector(`[data-asz="${id}"]`); if (z) z.classList.add('miss'); return; }
+  if (!zone) { toast('لازم تختار المنطقة'); const z = ROOT.querySelector(`[data-asz="${id}"]`); if (z) z.classList.add('miss'); return; }
   const loc = String(a.loc || '').trim();   // (15/11، طلبه) لينك موقع العميل اللي بعته واتساب — بيظهر للمندوب «وصّلني للعميل»
   if (loc && (!/^https:\/\/\S+$/i.test(loc) || loc.length > 500)) { toast('لينك الموقع لازم يبدأ بـ https:// (انسخه من واتساب زي ما هو)'); return; }
   let who = 'المدير';
@@ -695,14 +693,14 @@ function commHtml() {
   const k = day + '|' + day, c = HC.get(k);
   const rows = day === today ? ORDERS.filter(o => o.status === 'COMPLETED') : ((c && c.rows) || []);
   const loading = day !== today && !c;
-  rows.forEach(o => { if (o.endTime && o.driverName && isOut(o) && opDay(o.endTime) === day) { const x = per.get(o.driverName) || { c: 0, m: 0 }; x.c++; x.m += commOf(o); per.set(o.driverName, x); } });
+  rows.forEach(o => { if (o.endTime && o.driverName && paid(o) && opDay(o.endTime) === day) { const x = per.get(o.driverName) || { c: 0, m: 0 }; x.c++; x.m += commOf(o); per.set(o.driverName, x); } });
   const list = [...per.entries()].sort((a, b) => b[1].c - a[1].c), tc = list.reduce((s, r) => s + r[1].c, 0), tm = list.reduce((s, r) => s + r[1].m, 0);
   return `<div class="cmm"><div class="lhead" style="border:0;margin-bottom:8px"><h2>💰 عمولة الدليفري — يوم ${+day.slice(8)}/${+day.slice(5, 7)} <small style="font-size:12px;color:#64748b;font-weight:600">(من 9 ص لـ 9 ص)</small></h2>
     <div class="cd"><label for="cDay">اليوم:</label><input type="date" id="cDay" value="${day}"></div></div>
-  ${loading ? '<div class="empty">⏳ جاري تحميل اليوم…</div>' : `<div class="tw" style="margin:0"><table><tr><th class="l">المندوب</th><th>أوردرات خارج المعمورة اتسلّمت</th><th>العمولة</th></tr>
+  ${loading ? '<div class="empty">⏳ جاري تحميل اليوم…</div>' : `<div class="tw" style="margin:0"><table><tr><th class="l">المندوب</th><th>أوردرات بعمولة اتسلّمت</th><th>العمولة</th></tr>
   ${list.map(([n, x]) => `<tr><td class="l"><b style="color:#1e293b;font-size:14px">${esc(nm(n))}</b></td><td>${x.c}</td><td><b>${M(x.m)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="empty">مفيش مناديب</td></tr>'}
   ${list.length > 1 ? `<tr><td class="l"><b style="color:#1e293b">الإجمالي</b></td><td><b style="color:#1e293b">${tc}</b></td><td><b>${M(tm)}</b></td></tr>` : ''}</table></div>`}
-  <p class="hint">بتتحسب على الأوردرات اللي اتسلّمت خارج المعمورة في اليوم ده، والمبلغ متخزن على كل أوردر وقت التسليم (${COMM_OUT} ج دلوقتي). اليوم بيبدأ 9 الصبح وبيخلص 9 الصبح اللي بعده، فالشيفت اللي بيعدّي نص الليل عمولته كلها في يوم واحد.</p></div>`;
+  <p class="hint">بتتحسب على الأوردرات اللي ليها عمولة في اليوم ده، والمبلغ متخزن على كل أوردر وقت التسليم (دلوقتي: ${commTxt()}). اليوم بيبدأ ${DAY_H} الصبح وبيخلص ${DAY_H} الصبح اللي بعده، فالشيفت اللي بيعدّي نص الليل عمولته كلها في يوم واحد.</p></div>`;
 }
 
 const rideCell = (o, b) => { const v = rideMs(o, b); return endSrc(o) === 'app' ? `<b>${durMin(v)}</b>` : `<span style="color:#94a3b8" title="اتقفل من السيستم — الوقت مش موثوق">${durMin(v)}*</span>`; };
@@ -710,26 +708,26 @@ const rideCell = (o, b) => { const v = rideMs(o, b); return endSrc(o) === 'app' 
 function statsHtml() {
   const list = filtered(), bm = batchMap(pool(), Date.now()), ds = driverStats(list, bm);
   const tot = list.length, tsum = list.reduce((s, o) => s + totMs(o), 0), late = list.filter(o => totMs(o) > PROMISE).length;
-  const val = list.reduce((s, o) => s + (o.orderValue || 0), 0), out = list.filter(isOut), comm = out.reduce((s, o) => s + commOf(o), 0);
+  const val = list.reduce((s, o) => s + (o.orderValue || 0), 0), out = list.filter(paid), comm = out.reduce((s, o) => s + commOf(o), 0);
   const zs = list.filter(o => o.zoneSug), w = list.filter(o => o.source === 'pos' && o.assignedAt), wavg = w.length ? w.reduce((s, o) => s + (o.assignedAt - o.startTime), 0) / w.length : null;
   const days = {}; list.forEach(o => { const k = opDay(o.endTime); (days[k] = days[k] || []).push(o); });
   const rank = ds.filter(d => d.rn >= 3).sort((a, b) => a.rms / a.rn - b.rms / b.rn), few = ds.filter(d => d.rn > 0 && d.rn < 3);
   return `${filterBar()}
   <div class="dk"><div><div class="l">أوردرات اتسلّمت</div><div class="v">${N(tot)}</div></div>
     <div><div class="l">متوسط الوقت من الفاتورة (اللي العميل شافه)</div><div class="v">${tot ? durMin(tsum / tot) : '—'}</div></div>
-    <div class="${late ? 'bad' : ''}"><div class="l">عدّى 30 دقيقة من الفاتورة</div><div class="v">${N(late)}${tot ? ` <small>(${Math.round(late / tot * 100)}%)</small>` : ''}</div></div>
+    <div class="${late ? 'bad' : ''}"><div class="l">عدّى ${T.C.promiseMin} دقيقة من الفاتورة</div><div class="v">${N(late)}${tot ? ` <small>(${Math.round(late / tot * 100)}%)</small>` : ''}</div></div>
     <div><div class="l">متوسط انتظار المندوب (من الفاتورة لحد الخروج)</div><div class="v">${wavg == null ? '—' : durMin(wavg)}</div><div class="l">${w.length ? N(w.length) + ' أوردر من السيستم' : 'لسه مفيش بيانات'}</div></div>
     <div><div class="l">قيمة الأوردرات</div><div class="v">${M(val)}</div></div>
     <div><div class="l">دقة اقتراح المنطقة من العنوان</div><div class="v">${zs.length ? Math.round(zs.filter(o => o.zone === o.zoneSug).length / zs.length * 100) + '%' : '—'}</div><div class="l">${zs.length ? `${zs.filter(o => o.zone === o.zoneSug).length} من ${zs.length} صح` : 'لسه بنجرب'}</div></div>
-    <div style="border-inline-start-color:#f59e0b"><div class="l">خارج المعمورة · عمولة الدليفري</div><div class="v">${N(out.length)} · ${M(comm)}</div></div></div>
-  <h3 class="sec">الطيارين</h3><div class="tw"><table><tr><th class="l">الطيار</th><th>أوردرات</th><th>متوسط من الفاتورة</th><th>متوسط من الخروج (مؤكد)</th><th>&lt;10</th><th>10–15</th><th>15–20</th><th>20–30</th><th>&gt;30</th><th>خارج المعمورة</th><th>عمولة الدليفري</th><th>القيمة</th></tr>
+    <div style="border-inline-start-color:#f59e0b"><div class="l">أوردرات بعمولة · عمولة الدليفري</div><div class="v">${N(out.length)} · ${M(comm)}</div></div></div>
+  <h3 class="sec">الطيارين</h3><div class="tw"><table><tr><th class="l">الطيار</th><th>أوردرات</th><th>متوسط من الفاتورة</th><th>متوسط من الخروج (مؤكد)</th><th>&lt;10</th><th>10–15</th><th>15–20</th><th>20–30</th><th>&gt;30</th><th>بعمولة</th><th>عمولة الدليفري</th><th>القيمة</th></tr>
   ${ds.map(d => `<tr><td class="l"><b>${esc(nm(d.n))}</b></td><td>${d.c}</td><td>${d.c ? durMin(d.tms / d.c) : '—'}</td><td>${d.rn ? `${durMin(d.rms / d.rn)} <small style="color:#94a3b8">(${d.rn})</small>` : '—'}</td>${d.b.map((x, i) => `<td ${i === 4 && x ? 'style="color:#C0392B;font-weight:800"' : ''}>${x}</td>`).join('')}<td>${d.out}${d.out ? ` (${M(d.outVal)})` : ''}</td><td><b style="color:#b45309">${M(d.comm)}</b></td><td>${M(d.val)}</td></tr>`).join('') || '<tr><td colspan="12" class="empty">مفيش بيانات في الفترة دي</td></tr>'}</table></div>
   <p class="sub">الأرقام بين القوسين = عدد الأوردرات اللي اتقفلت بضغطة «تسليم» من التطبيق. اللي اتقفل من فارما فلاي وقته مش موثوق فمبيدخلش في «من الخروج» ولا في الترتيب.</p>
   <h3 class="sec">🏆 ترتيب المناديب (الأسرع من الخروج للتسليم)</h3><div class="tw"><table><tr><th>#</th><th class="l">المندوب</th><th>تسليمات مؤكدة</th><th>متوسط من الخروج</th><th>عدّى 30 د من الفاتورة</th></tr>
   ${rank.map((d, i) => `<tr><td>${['🥇', '🥈', '🥉'][i] || i + 1}</td><td class="l"><b>${esc(nm(d.n))}</b></td><td>${d.rn}</td><td><b>${durMin(d.rms / d.rn)}</b></td><td ${d.b[4] ? 'style="color:#dc2626;font-weight:800"' : ''}>${d.b[4]} (${Math.round(d.b[4] / d.c * 100)}%)</td></tr>`).join('') || '<tr><td colspan="5" class="empty">محتاج 3 تسليمات مؤكدة (ضغطة «تسليم») على الأقل لكل مندوب علشان يدخل الترتيب</td></tr>'}</table></div>
   ${few.length ? `<p class="sub">ناقصهم تسليمات مؤكدة: ${few.map(d => `${esc(nm(d.n))} (${d.rn})`).join('، ')}</p>` : ''}
-  <h3 class="sec">يوم بيوم</h3><div class="tw"><table><tr><th class="l">اليوم</th><th>أوردرات</th><th>متوسط من الفاتورة</th><th>&gt;30 د</th><th>خارج المعمورة</th><th>عمولة الدليفري</th><th>القيمة</th></tr>
-  ${Object.keys(days).sort().reverse().map(k => { const a = days[k], t = a.reduce((s, o) => s + totMs(o), 0), ou = a.filter(isOut); return `<tr><td class="l">${k.slice(8)}/${k.slice(5, 7)}</td><td>${a.length}</td><td>${durMin(t / a.length)}</td><td>${a.filter(o => totMs(o) > PROMISE).length}</td><td>${ou.length}</td><td><b style="color:#b45309">${M(ou.reduce((s, o) => s + commOf(o), 0))}</b></td><td>${M(a.reduce((s, o) => s + (o.orderValue || 0), 0))}</td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">—</td></tr>'}</table></div>
+  <h3 class="sec">يوم بيوم</h3><div class="tw"><table><tr><th class="l">اليوم</th><th>أوردرات</th><th>متوسط من الفاتورة</th><th>&gt;${T.C.promiseMin} د</th><th>بعمولة</th><th>عمولة الدليفري</th><th>القيمة</th></tr>
+  ${Object.keys(days).sort().reverse().map(k => { const a = days[k], t = a.reduce((s, o) => s + totMs(o), 0), ou = a.filter(paid); return `<tr><td class="l">${k.slice(8)}/${k.slice(5, 7)}</td><td>${a.length}</td><td>${durMin(t / a.length)}</td><td>${a.filter(o => totMs(o) > PROMISE).length}</td><td>${ou.length}</td><td><b style="color:#b45309">${M(ou.reduce((s, o) => s + commOf(o), 0))}</b></td><td>${M(a.reduce((s, o) => s + (o.orderValue || 0), 0))}</td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">—</td></tr>'}</table></div>
   <div class="ctl"><button class="ghost" data-xl>📥 تنزيل إكسل (السجل + الطيارين)</button><button class="ghost" data-rep>📋 نسخ تقرير للواتساب</button><button class="ghost" data-reload>🔄 تحديث الأرقام</button></div>
   <p class="sub">اتحمّل ${N(HIST.length)} أوردر للفترة دي (لحد امبارح، بيتحفظوا 6 ساعات — والنهارده من الشاشة الحية؛ زرار التحديث بيقرا من جديد).</p>`;
 }
@@ -738,17 +736,17 @@ function logHtml() {
   const list = filtered().sort((a, b) => b.endTime - a.endTime), bm = batchMap(pool(), Date.now()), shown = list.slice(0, ST.shown);
   return `${filterBar()}<div class="tw"><table><tr><th class="l">اليوم</th><th>الفاتورة</th><th>خرج</th><th>وصل</th><th>سُلّم للعميل</th><th>الموقع</th><th>من الفاتورة</th><th>من الخروج</th><th class="l">الطيار</th><th class="l">العميل</th><th>المنطقة</th><th>عمولة</th><th>القيمة</th><th>الدفع</th><th class="l">البائع (فارما فلاي)</th><th class="l">أكّد على المندوب</th>${isAdm() ? '<th></th>' : ''}</tr>
   ${shown.map(o => { const b = bm.get(o.id), t = totMs(o), late = t > PROMISE;
-    return `<tr class="${late ? 'late' : ''}"><td class="l">${dayLbl(o.endTime)}</td><td>${timeStr(o.startTime)}</td><td>${o.assignedAt ? timeStr(o.assignedAt) : '—'}</td><td>${timeStr(o.endTime)}${endSrc(o) === 'pos' ? '*' : ''}</td><td>${o.deliveredAt ? timeStr(o.deliveredAt) : '—'}</td><td>${locCell(o)}</td><td><b>${durMin(t)}</b></td><td>${rideCell(o, b)}${b && b.batch ? ` <span class="tag b">طلعة ${b.size}</span>` : ''}</td><td class="l">${esc(nm(o.driverName))}</td><td class="l">${esc(o.customerName || '—')}${o.notes ? ' 📝' : ''}</td><td>${isOut(o) ? '<span class="tag o">خارج المعمورة</span>' : '<span class="tag i">داخل المعمورة</span>'}</td><td>${isOut(o) ? M(commOf(o)) : '—'}</td><td>${M(o.orderValue)}</td><td>${o.isVisa ? 'فيزا' : o.isVodafoneCash ? 'فودافون' : 'كاش'}</td><td class="l">${esc(sellerOf(o))}</td><td class="l">${esc(confOf(o))}</td>${isAdm() ? `<td><button class="ghost sm" data-ed="${o.id}">✏️</button> <button class="ghost sm" data-rc="${o.id}">🧾</button> <button class="ghost sm" data-rm="${o.id}">🗑️</button></td>` : ''}</tr>`; }).join('') || `<tr><td colspan="17" class="empty">مفيش أوردرات في الفترة دي</td></tr>`}</table></div>
+    return `<tr class="${late ? 'late' : ''}"><td class="l">${dayLbl(o.endTime)}</td><td>${timeStr(o.startTime)}</td><td>${o.assignedAt ? timeStr(o.assignedAt) : '—'}</td><td>${timeStr(o.endTime)}${endSrc(o) === 'pos' ? '*' : ''}</td><td>${o.deliveredAt ? timeStr(o.deliveredAt) : '—'}</td><td>${locCell(o)}</td><td><b>${durMin(t)}</b></td><td>${rideCell(o, b)}${b && b.batch ? ` <span class="tag b">طلعة ${b.size}</span>` : ''}</td><td class="l">${esc(nm(o.driverName))}</td><td class="l">${esc(o.customerName || '—')}${o.notes ? ' 📝' : ''}</td><td><span class="tag ${isOut(o) ? 'o' : 'i'}">${esc(T.zoneOf(o.zone).n || '—')}</span></td><td>${paid(o) ? M(commOf(o)) : '—'}</td><td>${M(o.orderValue)}</td><td>${o.isVisa ? 'فيزا' : o.isVodafoneCash ? 'فودافون' : 'كاش'}</td><td class="l">${esc(sellerOf(o))}</td><td class="l">${esc(confOf(o))}</td>${isAdm() ? `<td><button class="ghost sm" data-ed="${o.id}">✏️</button> <button class="ghost sm" data-rc="${o.id}">🧾</button> <button class="ghost sm" data-rm="${o.id}">🗑️</button></td>` : ''}</tr>`; }).join('') || `<tr><td colspan="17" class="empty">مفيش أوردرات في الفترة دي</td></tr>`}</table></div>
   ${list.length > ST.shown ? `<button class="ghost" data-more>عرض المزيد (${list.length - ST.shown})</button>` : ''}<p class="sub">${N(list.length)} أوردر في الفترة · الصف الأحمر = عدّى 30 دقيقة من الفاتورة · * = اتقفل من فارما فلاي (الوقت مش موثوق).</p>`;
 }
 
 function filterBar() {
   const P = [['today', 'النهارده'], ['yest', 'إمبارح'], ['7', 'آخر 7 أيام'], ['month', 'الشهر ده'], ['all', 'آخر 90 يوم'], ['custom', 'من – إلى']];
   return `<div class="ctl chips">${P.map(p => `<button class="chip ${ST.period === p[0] ? 'on' : ''}" data-p="${p[0]}">${p[1]}</button>`).join('')}</div>
-  <p class="sub" style="margin:0 0 8px">اليوم = من 9 الصبح لـ 9 الصبح اللي بعده.</p>
+  <p class="sub" style="margin:0 0 8px">اليوم = من ${DAY_H} الصبح لـ ${DAY_H} الصبح اللي بعده.</p>
   <div class="ctl">${ST.period === 'custom' ? `<input type="date" id="fFrom" value="${ST.from}"><input type="date" id="fTo" value="${ST.to}">` : ''}
     <select id="fDrv"><option value="">كل الطيارين</option>${drvList().map(d => `<option ${ST.driver === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
-    <select id="fZone"><option value="">كل المناطق</option>${ZONES.map(z => `<option ${ST.zone === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div>`;
+    <select id="fZone"><option value="">كل المناطق</option>${T.names.map(z => `<option ${ST.zone === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div>`;
 }
 
 /* ---------- سجل التغييرات (deliv_log) — للأدمن وصاحب الصيدلية، بيتسحب عند الفتح بس (150 سطر) ---------- */
@@ -842,7 +840,7 @@ async function save() {
   err.textContent = '';
   if (!emp) { err.textContent = 'اختار الموظف اللي سجّل الأوردر'; return; }
   if (!drv) { err.textContent = 'مفيش طيار — ضيف طيار الأول'; return; }
-  if (!z) { err.textContent = 'لازم تختار المنطقة: داخل المعمورة ولا خارج المعمورة'; $('#dZone', ROOT).classList.add('miss'); $('#dZone', ROOT).scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+  if (!z) { err.textContent = 'لازم تختار المنطقة'; $('#dZone', ROOT).classList.add('miss'); $('#dZone', ROOT).scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
   const val = lock ? e0.orderValue : (parseFloat(g('dVal').value) || 0), chg = parseFloat(g('dChg').value) || 0;
   if (val < 0 || val >= 100000 || chg < 0) { err.textContent = 'راجع القيمة'; return; }
   const data = { driverName: drv, customerName: g('dCus').value.trim(), employeeName: emp, zone: z.dataset.z, orderValue: val, changeGiven: chg,
@@ -919,7 +917,7 @@ function receipt(id) {
   const pay = o.isVisa ? 'فيزا' : o.isVodafoneCash ? 'فودافون كاش' : 'كاش';
   w.document.write(`<!doctype html><meta charset="utf-8"><title>إيصال</title><body dir="rtl" style="font-family:Tahoma,sans-serif;width:72mm;margin:0 auto;padding:6px;font-size:13px;color:#000">
   <h3 style="text-align:center;margin:4px 0">صيدلية د. أنس نحيله</h3><div style="text-align:center;font-size:11px">خدمة 24 ساعة · 01288827555</div><hr>
-  <div>التاريخ: ${dateStr(o.startTime)} — ${timeStr(o.startTime)}</div><div>العميل: ${esc(o.customerName || '—')}</div><div>المنطقة: ${isOut(o) ? 'خارج المعمورة' : 'داخل المعمورة'}</div>${isOut(o) ? `<div>عمولة الدليفري: ${COMM_OUT} ج</div>` : ''}
+  <div>التاريخ: ${dateStr(o.startTime)} — ${timeStr(o.startTime)}</div><div>العميل: ${esc(o.customerName || '—')}</div><div>المنطقة: ${esc(T.zoneOf(o.zone).n || '—')}</div>${commOf(o) ? `<div>عمولة الدليفري: ${commOf(o)} ج</div>` : ''}
   <div>الطيار: ${esc(nm(o.driverName))}</div><div>الدفع: ${pay}</div><hr>
   <div style="font-size:17px;font-weight:bold">الإجمالي: ${N(o.orderValue)} ج</div>${o.changeGiven ? `<div>فكة مع الطيار: ${N(o.changeGiven)} ج</div>` : ''}${o.notes ? `<div>ملاحظات: ${esc(o.notes)}</div>` : ''}<hr>
   <div style="text-align:center">شكراً لثقتكم 🌿</div><script>onload=()=>{print()}<\/script>`);
@@ -930,27 +928,27 @@ function copyReport() {
   const list = filtered(), bm = batchMap(pool(), Date.now()), ds = driverStats(list, bm).filter(d => d.c), [a, b] = periodRange();
   const tot = list.length, tsum = list.reduce((x, o) => x + totMs(o), 0), late = list.filter(o => totMs(o) > PROMISE).length;
   const lbl = k => `${+k.slice(8)}/${+k.slice(5, 7)}`, per = a === b ? `يوم ${lbl(a)}` : `من ${lbl(a)} لـ ${lbl(b)}`;
-  const t = [`📋 تقرير الدليفري — ${per} (9ص–9ص)`, `✅ اتسلّم ${tot} أوردر · متوسط الوقت من الفاتورة ${tot ? durMin(tsum / tot) : '—'} · عدّى 30 دقيقة: ${late}`, `💵 قيمة الأوردرات: ${M(list.reduce((x, o) => x + (o.orderValue || 0), 0))}`, '',
-    '🛵 المناديب:', ...ds.map(d => `• ${nm(d.n)}: ${d.c} أوردر (${d.out} خارج المعمورة) · متوسط ${durMin(d.tms / d.c)} · عمولة ${M(d.comm)}`),
-    '', `💰 إجمالي عمولة الدليفري: ${M(list.filter(isOut).reduce((x, o) => x + commOf(o), 0))}`].join('\n');
+  const t = [`📋 تقرير الدليفري — ${per} (${DAY_H}ص–${DAY_H}ص)`, `✅ اتسلّم ${tot} أوردر · متوسط الوقت من الفاتورة ${tot ? durMin(tsum / tot) : '—'} · عدّى 30 دقيقة: ${late}`, `💵 قيمة الأوردرات: ${M(list.reduce((x, o) => x + (o.orderValue || 0), 0))}`, '',
+    '🛵 المناديب:', ...ds.map(d => `• ${nm(d.n)}: ${d.c} أوردر (${d.out} بعمولة) · متوسط ${durMin(d.tms / d.c)} · عمولة ${M(d.comm)}`),
+    '', `💰 إجمالي عمولة الدليفري: ${M(list.filter(paid).reduce((x, o) => x + commOf(o), 0))}`].join('\n');
   (navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('اتنسخ — الصقه في الواتساب ✔')) : Promise.reject()).catch(() => prompt('انسخ التقرير:', t));
 }
 
 async function exportXl() {
   try { await window.loadXlsx(); } catch (e) { toast(e.message || 'مكتبة الإكسل مش محملة'); return; }
   const list = filtered().sort((a, b) => a.endTime - b.endTime), bm = batchMap(pool(), Date.now());
-  const log = [['اليوم التشغيلي (9ص–9ص)', 'وقت الفاتورة/التسجيل', 'خروج المندوب', 'وقت التسليم', 'مصدر وقت التسليم', 'من الفاتورة (دقيقة)', 'من الخروج (دقيقة)', 'طلعة مجمعة (عدد)', 'الطيار', 'العميل', 'المنطقة', 'القيمة', 'الفكة', 'الدفع', 'عمولة الدليفري', 'البائع (فارما فلاي)', 'ملاحظات', 'سُلّم للعميل (وقت)', 'موقع التسليم', 'أكّد على المندوب']]
-    .concat(list.map(o => { const b = bm.get(o.id); return [opDay(o.endTime), timeStr(o.startTime), o.assignedAt ? timeStr(o.assignedAt) : '', timeStr(o.endTime), endSrc(o) === 'app' ? 'تطبيق' : 'فارما فلاي', +(totMs(o) / MIN).toFixed(1), +(rideMs(o, b) / MIN).toFixed(1), b && b.batch ? b.size : 1, o.driverName, o.customerName, o.zone || ZONES[0], o.orderValue, o.changeGiven, o.isVisa ? 'فيزا' : o.isVodafoneCash ? 'فودافون كاش' : 'كاش', commOf(o), sellerOf(o) === '—' ? '' : sellerOf(o), o.notes, o.deliveredAt ? timeStr(o.deliveredAt) : '', mapUrl(o), o.confirmedBy || '']; }));
-  const drv = [['الطيار', 'أوردرات', 'متوسط من الفاتورة (دقيقة)', 'تسليمات مؤكدة', 'متوسط من الخروج (دقيقة، مؤكد)', 'أقل من 10', '10–15', '15–20', '20–30', 'أكتر من 30', 'خارج المعمورة (عدد)', 'خارج المعمورة (قيمة)', 'عمولة الدليفري', 'القيمة']]
+  const log = [['اليوم التشغيلي (' + DAY_H + 'ص–' + DAY_H + 'ص)', 'وقت الفاتورة/التسجيل', 'خروج المندوب', 'وقت التسليم', 'مصدر وقت التسليم', 'من الفاتورة (دقيقة)', 'من الخروج (دقيقة)', 'طلعة مجمعة (عدد)', 'الطيار', 'العميل', 'المنطقة', 'القيمة', 'الفكة', 'الدفع', 'عمولة الدليفري', 'البائع (فارما فلاي)', 'ملاحظات', 'سُلّم للعميل (وقت)', 'موقع التسليم', 'أكّد على المندوب']]
+    .concat(list.map(o => { const b = bm.get(o.id); return [opDay(o.endTime), timeStr(o.startTime), o.assignedAt ? timeStr(o.assignedAt) : '', timeStr(o.endTime), endSrc(o) === 'app' ? 'تطبيق' : 'فارما فلاي', +(totMs(o) / MIN).toFixed(1), +(rideMs(o, b) / MIN).toFixed(1), b && b.batch ? b.size : 1, o.driverName, o.customerName, o.zone || (T.zones[0] || {}).n, o.orderValue, o.changeGiven, o.isVisa ? 'فيزا' : o.isVodafoneCash ? 'فودافون كاش' : 'كاش', commOf(o), sellerOf(o) === '—' ? '' : sellerOf(o), o.notes, o.deliveredAt ? timeStr(o.deliveredAt) : '', mapUrl(o), o.confirmedBy || '']; }));
+  const drv = [['الطيار', 'أوردرات', 'متوسط من الفاتورة (دقيقة)', 'تسليمات مؤكدة', 'متوسط من الخروج (دقيقة، مؤكد)', 'أقل من 10', '10–15', '15–20', '20–30', 'أكتر من 30', 'بعمولة (عدد)', 'بعمولة (قيمة)', 'عمولة الدليفري', 'القيمة']]
     .concat(driverStats(list, bm).map(d => [d.n, d.c, d.c ? +(d.tms / d.c / MIN).toFixed(1) : 0, d.rn, d.rn ? +(d.rms / d.rn / MIN).toFixed(1) : '', ...d.b, d.out, d.outVal, d.comm, d.val]));
   const how = [['طريقة الحساب'],
     ['من الفاتورة = وقت التسليم − وقت الفاتورة (أو التسجيل اليدوي). ده اللي العميل شافه، وعليه وعد الـ30 دقيقة.'],
     ['من الخروج = وقت التسليم − وقت تأكيد المندوب (خروجه). بيتحسب بس للأوردرات اللي اتقفلت بضغطة «تسليم» من التطبيق، لأن وقت «إتمام التوصيل» في فارما فلاي مش موثوق.'],
     ['الطلعة المجمعة: أوردرات نفس المندوب اتأكدت في خلال 5 دقايق = طلعة واحدة، ونصيب كل أوردر من وقت الخروج = وقت الطلعة ÷ عدد الأوردرات.'],
     ['مثال: مندوب اتأكد له أوردرين 3:00 و3:02 ورجع 3:40 → 40 دقيقة ÷ 2 = 20 دقيقة لكل أوردر.'],
-    ['"أكتر من 30" = الأوردر اللي عدّى وعد التوصيل (30 دقيقة من الفاتورة).'],
-    ['عمولة الدليفري = المتخزن على الأوردر وقت التسليم (' + COMM_OUT + ' ج لكل أوردر اتسلّم خارج المعمورة). مثال: 8 أوردرات خارج المعمورة = 8 × ' + COMM_OUT + ' = ' + (8 * COMM_OUT) + ' ج.'],
-    ['الفترة: ' + periodRange().join(' → ')], ['اليوم التشغيلي بيبدأ 9 الصبح وبيخلص 9 الصبح اللي بعده.']];
+    ['"أكتر من ' + T.C.promiseMin + '" = الأوردر اللي عدّى وعد التوصيل (' + T.C.promiseMin + ' دقيقة من الفاتورة).'],
+    ['عمولة الدليفري = المتخزن على الأوردر وقت التسليم (دلوقتي: ' + commTxt() + '). مثال: 8 أوردرات عمولتها 5 ج = 8 × 5 = 40 ج.'],
+    ['الفترة: ' + periodRange().join(' → ')], ['اليوم التشغيلي بيبدأ ' + DAY_H + ' الصبح وبيخلص ' + DAY_H + ' الصبح اللي بعده.']];
   const wb = XLSX.utils.book_new();
   [['طريقة الحساب', how], ['الطيارين', drv], ['السجل', log]].forEach(([n, r]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(r), n));
   XLSX.writeFile(wb, `دليفري_${opDay(Date.now())}.xlsx`);
@@ -1023,6 +1021,7 @@ export async function mountDelivery(root, role) {
   ROOT = root; ROLE = role; css(); SEEN = null; PAUSED = false;
   ROOT.id = ROOT.id || 'delRoot'; ROOT.classList.add('delwrap');
   const app = getApp(); DB = getFirestore(app); UID = getAuth(app).currentUser ? getAuth(app).currentUser.uid : '';
+  setCfg(await loadDcfg(DB));                    // (4/12) إعدادات الدليفري من لوحة التحكم (قراية واحدة)
   UNSUB.forEach(u => u()); UNSUB = []; if (UDONE) { UDONE(); UDONE = null; } clearInterval(TICK); clearInterval(REFRESH);
   attachLive(); wireVisibility();
   if (!ROOT._wired) { ROOT._wired = 1; ROOT.addEventListener('input', () => { LAST_UI = Date.now(); }); document.addEventListener('pointerdown', armAudio, true); }

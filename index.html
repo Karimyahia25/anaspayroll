@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-A</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-B</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -926,7 +926,7 @@ onAuthStateChanged(auth, async user => {
 async function renderDriverApp(acct){
   const b = $('driverapp'); b.classList.remove('hide');
   b.innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h2 style="margin:0">🛵 توصيل الصيدلية</h2><p class="sub" style="margin:2px 0 0">صيدلية د. أنس نحيلة</p></div><button class="ghost sm" onclick="doOut()">خروج</button></div><div id="drvRoot"></div>`;
-  try { const m = await import('./sections/driver.js?v=8'); m.mountDriver($('drvRoot'), { db, driverName: acct.driverName, uid: ME.uid }); }
+  try { const m = await import('./sections/driver.js?v=9'); m.mountDriver($('drvRoot'), { db, driverName: acct.driverName, uid: ME.uid }); }
   catch (e) { $('drvRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل شاشة المندوب: ${esc(e.code || e.message)}</div>`; }
 }
 
@@ -2612,7 +2612,7 @@ window.applyFeatures = (f) => {
 let PNL_ON = false;
 async function openPanel(){
   if (PNL_ON) return; PNL_ON = true;
-  try { const m = await import('./sections/panel.js?v=1'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF); }
+  try { const m = await import('./sections/panel.js?v=2'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF); }
   catch (e) { PNL_ON = false; $('panelRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل لوحة التحكم: ${esc(e.code || e.message)}</div></div>`; }
 }
 
@@ -2847,7 +2847,7 @@ let DEL_ON = false;
 async function openDelivery(root, role){
   if (DEL_ON) return; DEL_ON = true;
   if (!root && ROLE === 'admin') drvAccts();
-  try { const m = await import('./sections/delivery.js?v=41'); await m.mountDelivery(root || $('delRoot'), role || ROLE); }
+  try { const m = await import('./sections/delivery.js?v=42'); await m.mountDelivery(root || $('delRoot'), role || ROLE); }
   catch (e) { DEL_ON = false; (root || $('delRoot')).innerHTML = `<div class="banner bad">مقدرتش أحمّل قسم الدليفري: ${esc(e.code || e.message)}</div>`; }
 }
 

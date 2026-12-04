@@ -2,16 +2,19 @@
 // المندوب مبيقفلش الأوردر: بيسجّل deliveredAt + deliveredLoc بس، والكاشير بيشوف «سُلّم للعميل» ويقفل الأوردر بعد ما المندوب يرجّع الفلوس.
 // القراية: query واحد (driverName == اسمه && status == PENDING) — القواعد بتشترط الفلتر ده. زرار الأدمن deliv_cfg/track.enabled=false بيوقف تسجيل الموقع.
 import { collection, query, where, onSnapshot, getDocs, doc, updateDoc, setDoc, getDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { DCFG_DEFAULT, loadDcfg, tools } from "./dcfg.js?v=1";   // (4/12) المناطق والعمولة والوقت من لوحة التحكم
 
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const M = n => (+n || 0).toLocaleString('en-US') + ' ج';
 const timeStr = ts => new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-const PROMISE = 30 * 60000;
-const isOut = o => o.zone === 'خارج المعمورة';
+let T = tools(DCFG_DEFAULT), PROMISE = T.PROMISE, DAY_H = T.DAY_H;
+const isOut = o => T.noLate(o);                      // مالهاش وعد وقت (عند أنس: خارج المعمورة)
+const zName = o => T.zoneOf(o.zone).n || '—';
 /* (15/11، طلبه) تقرير المندوب: أوردراته المقفولة وعمولة خارج المعمورة — اليوم التشغيلي 9ص → 9ص (زي شاشة الكاشير) */
-const COMM_OUT = 5, commOf = o => o.comm != null ? o.comm : (isOut(o) ? COMM_OUT : 0);
+const commOf = o => T.commOf(o), paid = o => commOf(o) > 0;
+const commTxt = () => T.zones.filter(z => z.c).map(z => `${z.n} ${M(z.c)}`).join('، ') || 'مفيش منطقة عليها عمولة';
 const dayKey = ts => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(ts));
-const opDay = ts => dayKey(ts - 9 * 3600e3);
+const opDay = ts => dayKey(ts - DAY_H * 3600e3);
 const addDay = (k, n) => { const [y, m, d] = k.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const cairoHour = ts => +new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hour12: false }).format(new Date(ts));
 function cairoStart(k) { const [y, m, d] = k.split('-').map(Number); for (const h of [6, 7]) { const t = Date.UTC(y, m - 1, d, h); if (cairoHour(t) === 9) return t; } return Date.UTC(y, m - 1, d, 7); }
@@ -81,6 +84,7 @@ function css() {
 
 export function mountDriver(root, { db, driverName, uid }) {
   css(); root.classList.add('drvwrap');
+  loadDcfg(db).then(C => { T = tools(C); PROMISE = T.PROMISE; DAY_H = T.DAY_H; try { draw(); } catch (e) { } });   // (4/12) لوحة التحكم
   let ORDERS = [], READY = false, BUSY = '', SEEN = null, TRK = true;
   /* (14/11، طلبه) موقع العميل المحفوظ من توصيلة قبل كده (deliv_places/{رقم العميل}) — بيظهر لأي مندوب لو العميل طلب تاني */
   const PLACES = new Map(), PLQ = new Set();
@@ -231,7 +235,7 @@ export function mountDriver(root, { db, driverName, uid }) {
     const sent = !!o.deliveredAt, out = isOut(o), t0 = o.assignedAt || o.startTime;
     const min = Math.floor((now - t0) / 60000), late = !sent && !out && (now - o.startTime) >= PROMISE;
     return `<div class="dcard ${sent ? 'sent' : late ? 'late' : ''}"><div class="dtop"><div><div class="dcust">👤 ${esc(o.customerName || 'عميل')}</div>${o.changeGiven ? `<div class="dchg">فكة معاك: ${M(o.changeGiven)}</div>` : ''}</div><div class="dval">${M(o.orderValue)}</div></div>
-      <div class="dchips"><span class="dchip ${out ? 'out' : 'in'}">${out ? 'خارج المعمورة' : 'داخل المعمورة الشاطئ'}</span>
+      <div class="dchips"><span class="dchip ${out ? 'out' : 'in'}">${esc(zName(o))}</span>
         <span class="dchip">🕒 خرجت من ${min} د</span>${late ? '<span class="dchip late">⚠ عدّى 30 دقيقة</span>' : ''}
         ${o.isVisa ? '<span class="dchip pay">💳 فيزا</span>' : ''}${o.isVodafoneCash ? '<span class="dchip pay">📱 فودافون كاش</span>' : ''}</div>
       ${o.notes ? `<div class="dnotes">📝 ${esc(o.notes)}</div>` : ''}
@@ -285,19 +289,19 @@ export function mountDriver(root, { db, driverName, uid }) {
       const e = REP.err, link = (String(e.message || '').match(/https:\/\/console\.firebase\.google\.com\S+/) || [])[0];
       return rng + `<div class="dempty" style="color:#b91c1c">مقدرتش أحمّل التقرير: ${esc(e.code || e.message)}${e.code === 'failed-precondition' ? '<br>محتاج إعداد لمرة واحدة من المدير (فهرس في Firebase).' + (link ? `<br><a href="${esc(link)}" target="_blank" rel="noopener" style="word-break:break-all">افتح اللينك ده (للمدير)</a>` : '') : ''}</div>`;
     }
-    const rows = REP.rows, out = rows.filter(isOut), comm = rows.reduce((s, o) => s + commOf(o), 0);
+    const rows = REP.rows, out = rows.filter(paid), comm = rows.reduce((s, o) => s + commOf(o), 0);
     let body = '', lastDay = '';
     rows.forEach(o => {
       const dk = opDay(o.endTime);
       if (RANGE === '7' && dk !== lastDay) {
         lastDay = dk; const dr = rows.filter(x => opDay(x.endTime) === dk);
-        body += `<div class="dday"><span>📅 ${dayLbl(dk)}</span><span>${dr.length} أوردر${dr.some(isOut) ? ` · عمولة ${M(dr.reduce((s, x) => s + commOf(x), 0))}` : ''}</span></div>`;
+        body += `<div class="dday"><span>📅 ${dayLbl(dk)}</span><span>${dr.length} أوردر${dr.some(paid) ? ` · عمولة ${M(dr.reduce((s, x) => s + commOf(x), 0))}` : ''}</span></div>`;
       }
-      body += `<div class="drow ${isOut(o) ? 'out' : ''}"><div><b>${esc(o.customerName || 'عميل')}</b><br><small>${timeStr(o.endTime)} · ${isOut(o) ? 'خارج المعمورة' : 'داخل المعمورة'}</small></div><div style="text-align:left"><b>${M(o.orderValue)}</b>${isOut(o) ? `<div class="dcm">+ ${M(commOf(o))}</div>` : ''}</div></div>`;
+      body += `<div class="drow ${isOut(o) ? 'out' : ''}"><div><b>${esc(o.customerName || 'عميل')}</b><br><small>${timeStr(o.endTime)} · ${esc(zName(o))}</small></div><div style="text-align:left"><b>${M(o.orderValue)}</b>${paid(o) ? `<div class="dcm">+ ${M(commOf(o))}</div>` : ''}</div></div>`;
     });
-    return rng + `<div class="dsum"><div><b>${rows.length}</b><small>أوردر اتسلّم واتقفل</small></div><div class="cm"><b>${M(comm)}</b><small>عمولة (${out.length} خارج المعمورة)</small></div></div>
+    return rng + `<div class="dsum"><div><b>${rows.length}</b><small>أوردر اتسلّم واتقفل</small></div><div class="cm"><b>${M(comm)}</b><small>عمولة (${out.length} أوردر بعمولة)</small></div></div>
       ${rows.length ? body : '<div class="dempty">مفيش أوردرات مقفولة في الفترة دي</div>'}
-      <div class="dnote">الأوردر بيدخل التقرير بعد ما الكاشير يقفله (بعد ما تسلّم الفلوس). عمولة خارج المعمورة ${M(COMM_OUT)} للأوردر.</div>
+      <div class="dnote">الأوردر بيدخل التقرير بعد ما الكاشير يقفله (بعد ما تسلّم الفلوس). العمولة دلوقتي: ${commTxt()}.</div>
       <button type="button" class="dlb" style="width:100%" data-repref>🔄 تحديث</button>`;
   }
 
