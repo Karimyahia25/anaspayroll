@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-F</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-04-G</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -1595,8 +1595,8 @@ async function pmAdmin(){
       الاتنين بيدخلوا شيت المرتبات من ملف "تحميل الطلبات المعتمدة" قبل كل رفعة.</div>`;
 }
 // ملف واحد فيه كل الوقت الإضافي والأذون والأجازات المعتمدة — بيتقري بأسماء الأعمدة في شيت المرتبات
-window.reqExport = async () => {
-  try {
+// (4/12) نفس الصفوف بيستخدمها معالج المرتبات (sections/wizard.js) وهو بيكتب الإكسل
+window.reqRows = async () => {
     const rows = [];
     const a = await getDocs(collection(db, 'overtime'));
     a.forEach(d => { const v = d.data(); if (v.status === OT_OK || v.status === OT_MGR)
@@ -1605,6 +1605,11 @@ window.reqExport = async () => {
     b.forEach(d => { const v = d.data(); if (v.status === 'معتمد')
       rows.push([v.date, +v.code || v.code, v.name || '', v.kind, '', v.minutes || '', v.days || '', v.reason || '', d.id]); });
     rows.sort((x, y) => x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : String(x[1]).localeCompare(String(y[1])));
+    return rows;
+};
+window.reqExport = async () => {
+  try {
+    const rows = await window.reqRows();
     await loadXlsx();
     const ws = XLSX.utils.aoa_to_sheet([['الطلبات المعتمدة — اتحمّلت ' + new Date().toLocaleString('ar-EG')],
       ['التاريخ', 'كود الموظف', 'اسم الموظف', 'النوع', 'ساعات', 'دقائق', 'أيام', 'السبب', 'رقم الطلب'], ...rows]);
@@ -2645,7 +2650,7 @@ window.applyFeatures = (f) => {
 let WIZ_ON = false;
 async function openWizard(){
   if (WIZ_ON || !$('wizRoot')) return; WIZ_ON = true;
-  try { const m = await import('./sections/wizard.js?v=1'); await m.mountWizard($('wizRoot')); }
+  try { const m = await import('./sections/wizard.js?v=2'); await m.mountWizard($('wizRoot')); }
   catch (e) { WIZ_ON = false; $('wizRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل معالج المرتبات: ${esc(e.code || e.message)}</div></div>`; }
 }
 let PNL_ON = false;

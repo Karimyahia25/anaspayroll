@@ -1,9 +1,10 @@
 /* معالج المرتبات (4/12) — للصيدليات اللي بتطلّع المرتبات بنفسها (صيدلية أنس بتكمّل بالطريقة اليدوية).
    الخطوة 1: إكسل المرتبات (شيت «الموظفين» = المواعيد، «دليل_وافتراضات» = الفترة، «قوائم» = حالات اليوم) + ملف جهاز البصمة
    الخطوة 2: التحويل (sections/punch.js — نفس قواعد السكريبت) ← جدول مراجعة لكل موظف ويوم
-   الخطوة 3 (الجلسة الجاية): الكتابة في «البصمة_اليومية» + الطلبات المعتمدة ← تحميل الإكسل.
+   الخطوة 3: الكتابة في «البصمة_اليومية» + الطلبات المعتمدة (sections/wbwrite.js) ← تحميل الإكسل ← يتفتح في Excel ويتحفظ ← يترفع عادي.
    المراجعة بتتحفظ على الجهاز (localStorage) علشان تكمّل بعدين. مفيش أي كتابة في Firebase هنا. */
 import { punchesFromGrid, empsFromGrid, convert } from "./punch.js?v=1";
+import { writePayroll } from "./wbwrite.js?v=1";
 
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LS = 'wiz_v1';
@@ -50,7 +51,11 @@ function defStatus(r) {
   return '';                                     // يوم فاضي = لازم يتصنّف (مش غياب تلقائي)
 }
 
-let PAY = null, DEV = null, PAYNAME = '', DEVNAME = '';
+let PAY = null, DEV = null, PAYNAME = '', DEVNAME = '', PAYBUF = null;
+let JZ_P = null;
+const loadJSZip = () => window.JSZip ? Promise.resolve() : (JZ_P = JZ_P || new Promise((ok, no) => {
+  const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+  sc.onload = ok; sc.onerror = () => { JZ_P = null; no(new Error('مقدرتش أحمّل مكتبة الملفات — اتأكد من النت')); }; document.head.appendChild(sc); }));
 function renderStart() {
   const old = load();
   ROOT.innerHTML = `<div class="card wiz"><h2 style="margin:0">🧮 معالج المرتبات</h2>
@@ -69,7 +74,7 @@ function renderStart() {
   if (q('#wDrop')) q('#wDrop').onclick = () => { try { localStorage.removeItem(LS); } catch (e) { } renderStart(); };
   const ready = () => { q('#wGo').disabled = !(PAY && DEV && q('#wFrom').value && q('#wTo').value); };
   q('#fPay').onchange = async e => { const f = e.target.files[0]; if (!f) return; q('#nPay').textContent = 'بقرا…';
-    try { PAY = await readFile(f); PAYNAME = f.name; const g = gridOf(PAY, 'دليل_وافتراضات') || [];
+    try { PAY = await readFile(f); PAYNAME = f.name; PAYBUF = await f.arrayBuffer(); const g = gridOf(PAY, 'دليل_وافتراضات') || [];
       g.forEach(r => (r || []).forEach((c, j) => { if (String(c).includes('تاريخ بداية الدورة') && r[j + 1] instanceof Date) q('#wFrom').value = ymd(r[j + 1]);
         if (String(c).includes('تاريخ نهاية الدورة') && r[j + 1] instanceof Date) q('#wTo').value = ymd(r[j + 1]); }));
       const emps = empsFromGrid(gridOf(PAY, 'الموظفين') || []);
@@ -146,7 +151,48 @@ function renderReview() {
   list.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const r = S.rows[+b.closest('[data-i]').dataset.i]; r.ok = true; save(); renderReview(); });
   ROOT.querySelector('#wF').onchange = e => { S.filter = e.target.value; save(); renderReview(); };
   ROOT.querySelector('#wBack').onclick = renderStart;
-  ROOT.querySelector('#wNext').onclick = () => alert('الخطوة ٣ (الكتابة في الإكسل) جاية في التحديث الجاي — المراجعة متحفظة على الجهاز.');
+  ROOT.querySelector('#wNext').onclick = renderWrite;
+}
+
+function renderWrite() {
+  ROOT.innerHTML = `<div class="card wiz"><h2 style="margin:0">🧮 معالج المرتبات — الكتابة في الإكسل</h2>
+    <div class="steps2"><span>١. الملفات</span><span>٢. المراجعة</span><span class="on">٣. الكتابة في الإكسل</span></div>
+    <p class="sub" style="margin:0">${S.rows.length} يوم-موظف متراجعين (${esc(S.from)} → ${esc(S.to)}) هيتكتبوا في شيت «البصمة_اليومية». الأيام اللي برّا الفترة دي في الإكسل بتفضل زي ما هي، واللي جوّاها بتتبدّل. الحسابات والتنسيق مش بيتلمسوا.</p>
+    <div class="up" style="margin-top:10px"><label id="lPay2" class="${PAYBUF ? 'ok' : ''}"><b>إكسل المرتبات اللي هنكتب فيه</b><br>
+      <small class="sub">${PAYBUF ? '✔ ' + esc(PAYNAME) + ' (من الخطوة ١) — دوس هنا لو عايز ملف تاني' : 'ارفع نفس إكسل المرتبات (.xlsx)'}</small><input type="file" accept=".xlsx,.xlsm" id="fPay2"></label></div>
+    <label style="display:flex;gap:8px;align-items:center;margin:10px 0;min-height:44px"><input type="checkbox" id="wReq" checked style="width:22px;height:22px">
+      طبّق الطلبات المعتمدة من الموقع (وقت إضافي · أذونات تأخير · أجازات استثنائية)</label>
+    <div class="bar"><button class="ghost sm" id="wBack2">⬅ رجوع للمراجعة</button><button id="wWrite" ${PAYBUF ? '' : 'disabled'}>اكتب وحمّل الإكسل ⬇</button><span class="sub" id="wMsg2"></span></div>
+    <div id="wOut"></div></div>`;
+  const q = s => ROOT.querySelector(s);
+  q('#fPay2').onchange = async e => { const f = e.target.files[0]; if (!f) return; PAYBUF = await f.arrayBuffer(); PAYNAME = f.name;
+    q('#lPay2').classList.add('ok'); q('#lPay2 small').textContent = '✔ ' + f.name; q('#wWrite').disabled = false; };
+  q('#wBack2').onclick = renderReview;
+  q('#wWrite').onclick = async () => {
+    const b = q('#wWrite'); b.disabled = true; q('#wMsg2').textContent = 'بكتب…'; q('#wOut').innerHTML = '';
+    try {
+      await loadJSZip();
+      let reqs = [];
+      if (q('#wReq').checked) { if (!window.reqRows) throw new Error('الطلبات المعتمدة مش متاحة هنا'); reqs = await window.reqRows(); }
+      const { data, report: R } = await writePayroll(window.JSZip, PAYBUF, { rows: S.rows, from: S.from, to: S.to, reqs });
+      const name = PAYNAME.replace(/\.xls[xm]?$/i, '') + '_بصمة_لحد_' + S.to + '.xlsx';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      const bad = R.review.filter(x => x[6] === 'راجعه'), outP = R.period[0] && (S.from < R.period[0] || S.to > R.period[1]);
+      q('#wMsg2').textContent = '';
+      q('#wOut').innerHTML = `<div class="banner" style="margin-top:10px">✔ اتحمّل <b style="overflow-wrap:anywhere">${esc(name)}</b> — ${R.written} يوم في الشيت (${R.fresh} من المعالج + ${R.kept} كانوا موجودين برّا الفترة${R.replaced ? ` · اتبدّل ${R.replaced} يوم قديم جوّا الفترة` : ''}).</div>
+        ${outP ? `<div class="banner bad" style="margin-top:8px">⚠ فترة المعالج (${esc(S.from)} → ${esc(S.to)}) خارجة عن فترة المرتب في الإكسل (${esc(R.period[0])} → ${esc(R.period[1])}) — الأيام اللي برّاها مش هتتحسب في الكشف.</div>` : ''}
+        <ol style="line-height:1.9;margin:10px 0">
+          <li>افتح الملف في <b>Excel</b> (مش من الموبايل) — هيحسب كل حاجة لوحده.</li>
+          <li>راجع عمود «تنبيه» في «البصمة_اليومية»${bad.length ? ' وشيت «مراجعة_الطلبات»' : ''}.</li>
+          <li>احفظ (Ctrl+S) — من غير الحفظ ده الموقع مش هيشوف الأرقام الجديدة.</li>
+          <li>ارفعه من تبويب المرتبات وانشر زي العادة.</li></ol>
+        ${R.review.length ? `<h3 style="margin:12px 0 6px">الطلبات المعتمدة (${R.review.length}) ${bad.length ? `<small style="color:var(--red)">— ${bad.length} محتاج تبص عليه</small>` : ''}</h3>
+        <div class="scroll"><table><tr><th>التاريخ</th><th>الموظف</th><th>النوع</th><th>المقدار</th><th>اللي اتعمل</th></tr>
+        ${R.review.map(x => `<tr class="${x[6] === 'راجعه' ? 'warn' : ''}"><td>${esc(x[0])}</td><td>${esc(x[2] || x[1])}</td><td>${esc(x[3])}</td><td>${esc(x[4])}</td><td style="text-align:right">${esc(x[5])}</td></tr>`).join('')}</table></div>` : ''}`;
+    } catch (x) { q('#wMsg2').textContent = '⚠ ' + (x.message || x); }
+    b.disabled = false;
+  };
 }
 
 export async function mountWizard(root) {
