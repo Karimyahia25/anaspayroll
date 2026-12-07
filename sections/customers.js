@@ -496,6 +496,61 @@ function weeklyHtml() {
     ${Object.keys(byList).length ? `<div class="tw" style="margin-top:8px"><table><tr><th>حسب القايمة — آخر 30 يوم</th><th>اتكلمنا معاهم</th><th>اشتروا</th><th>نسبة الشراء</th><th>كل المتواصل معاهم</th><th>اشتروا منهم</th><th>النسبة</th></tr>
       ${Object.entries(byList).map(([k, p]) => `<tr><td>${esc(k)}</td><td>${p.n.size}</td><td>${p.w.size}</td><td>${pc(p.w.size, p.n.size)}</td><td>${p.a.size}</td><td>${p.aw.size}</td><td>${pc(p.aw.size, p.a.size)}</td></tr>`).join('')}</table></div>` : ''}</div>`;
 }
+/* ---------- 🧪 مقارنة بمجموعة ضابطة (7/12، قراره) ----------
+   السيرفر بيحفظ لقطة يومية لقوايم قرّب/اتأخر/بعد (crm/snaps: {تاريخ: {قايمة: [أكواد]}}). لكل عميل × قايمة بناخد أول يوم ظهر فيه (D1) — بعد 14 يوم نقارن:
+   «اتكلمنا» = اتسجل معاه نتيجة تم/بعتنا واتس في أول 3 أيام من ظهوره · «مااتواصلناش» = مفيش أي تواصل (أي نتيجة) في الـ 14 يوم — واشترى ولا لأ بعد D1 بـ 14 يوم.
+   اللي اتواصلنا معاه بس بنتيجة تانية (مردش/مش مهتم) أو اتكلمنا معاه بعد اليوم الرابع مش داخل في أي مجموعة (بنعدّه تحت «مش محسوب»). */
+const SNAPS = { d: null };
+async function loadSnaps() {
+  const box = $('#ctlBox', ROOT); if (!box) return;
+  if (!SNAPS.d) {
+    try {
+      if (LOCAL) SNAPS.d = LOCAL.snaps || {};
+      else { const d = await getDoc(doc(DB, 'crm', 'snaps')); SNAPS.d = d.exists() && d.data().d ? JSON.parse(d.data().d) : {}; }
+    } catch (e) { box.innerHTML = `<p class="sub">مقدرتش أحمّل لقطات القوايم: ${esc(e.code || e.message)}</p>`; return; }
+  }
+  box.innerHTML = ctlHtml();
+}
+function controlStats() {
+  const S = SNAPS.d || {}, ref = META.ref || today(), minD = addDays(today(), -LOG_DAYS), first = {};
+  for (const d of Object.keys(S).sort()) for (const [st, ids] of Object.entries(S[d])) for (const id of ids) { const k = id + '|' + st; if (!first[k]) first[k] = d; }
+  const logBy = {}; LOG.forEach(r => (logBy[r.cust] = logBy[r.cust] || []).push(r));
+  const G = {}; let skipped = 0;
+  for (const [k, D1] of Object.entries(first)) {
+    const end14 = addDays(D1, WINDOW);
+    if (end14 > ref || D1 < minD) continue;                   // لسه ماخلصتش 14 يوم، أو أقدم من سجل التواصل المحمّل
+    const [id, st] = k.split('|'), logs = logBy[id] || [], end3 = addDays(D1, 3);
+    const treated = logs.some(r => OK_RES.includes(r.result) && r.day >= D1 && r.day <= end3);
+    const control = !logs.some(r => r.day >= D1 && r.day <= end14);
+    const bought = (VIS[id] || []).some(([d]) => d > D1 && d <= end14);
+    const g = G[st] || (G[st] = { t: { n: 0, w: 0 }, c: { n: 0, w: 0 } });
+    if (treated) { g.t.n++; if (bought) g.t.w++; } else if (control) { g.c.n++; if (bought) g.c.w++; } else skipped++;
+  }
+  return { G, skipped, firstSnap: Object.keys(S).sort()[0] || null, days: Object.keys(S).length };
+}
+function ctlHtml() {
+  const { G, skipped, firstSnap, days: nd } = controlStats(), pc = (a, b) => b ? Math.round(a / b * 100) + '٪' : '—';
+  const head = `<h3 style="margin:0 0 6px">🧪 مقارنة بمجموعة ضابطة — هل المتابعة بتفرق فعلاً؟</h3>`;
+  const how = `<p class="why" style="margin:8px 0 0"><b>إزاي بيتحسب:</b> السيرفر بيحفظ كل يوم مين في كل قايمة. لكل عميل بناخد أول يوم ظهر فيه، وبعد ${WINDOW} يوم نقارن: <b>اتكلمنا</b> = اتسجل معاه «اتكلمنا/بعتنا واتس» في أول 3 أيام · <b>مااتواصلناش</b> = مفيش أي تواصل في الـ ${WINDOW} يوم — واشترى ولا لأ بعد ظهوره بـ ${WINDOW} يوم.
+    الفرق بين النسبتين هو أثر المتابعة (اللي بيشتري لوحده بيطلع في المجموعتين). <b>حدود:</b> اللي مردش بس أو اتكلمنا معاه بعد اليوم الرابع مش محسوب${skipped ? ` (${N(skipped)} عميل)` : ''}؛ والعميل اللي اشترى بسرعة بيختفي من القايمة فمش بيتواصل معاه (ده بيقلّل الفرق — الأرقام متحفظة). خد الفرق كاتجاه لحد ما العينة تكبر (30+ في كل جهة).</p>`;
+  const rows = Object.entries(G).filter(([, g]) => g.t.n + g.c.n);
+  if (!nd) return `<div class="card" style="margin-bottom:12px">${head}<p class="sub">لسه مفيش لقطات — اللقطة اليومية بتتسجل مع أول تحديث للقوايم من السيرفر بعد التحديث. أول نتيجة بعد ${WINDOW} يوم من أول لقطة.</p>${how}</div>`;
+  if (!rows.length) return `<div class="card" style="margin-bottom:12px">${head}<p class="sub">اللقطات بدأت يوم ${D(firstSnap)} (${nd} يوم لحد دلوقتي) — أول مقارنة كاملة يوم <b>${D(addDays(firstSnap, WINDOW))}</b>، لأن لازم ${WINDOW} يوم يعدّوا على كل عميل.</p>${how}</div>`;
+  const tot = { t: { n: 0, w: 0 }, c: { n: 0, w: 0 } };
+  rows.forEach(([, g]) => { tot.t.n += g.t.n; tot.t.w += g.t.w; tot.c.n += g.c.n; tot.c.w += g.c.w; });
+  const row = (name, g) => {
+    const pt = g.t.n ? g.t.w / g.t.n : 0, pk = g.c.n ? g.c.w / g.c.n : 0, d = pt - pk;
+    const se = Math.sqrt((g.t.n ? pt * (1 - pt) / g.t.n : 0) + (g.c.n ? pk * (1 - pk) / g.c.n : 0)), ci = 1.96 * se, small = g.t.n < 30 || g.c.n < 30;
+    const verdict = !g.t.n || !g.c.n ? '—' : small ? 'عينة صغيرة' : d - ci > 0 ? '✅ فرق حقيقي' : d + ci < 0 ? '⚠️ المتابعة مش بتفرق' : 'مش واضح';
+    return `<tr><td>${esc(name)}</td><td>${N(g.t.n)}</td><td>${N(g.t.w)}</td><td><b>${pc(g.t.w, g.t.n)}</b></td><td>${N(g.c.n)}</td><td>${N(g.c.w)}</td><td><b>${pc(g.c.w, g.c.n)}</b></td>
+      <td>${g.t.n && g.c.n ? (d >= 0 ? '+' : '') + Math.round(d * 100) + ' نقطة (±' + Math.round(ci * 100) + ')' : '—'}</td><td>${g.t.n && g.c.n && d > 0 ? '≈ ' + N(Math.round(d * g.t.n)) : '—'}</td><td>${verdict}</td></tr>`;
+  };
+  const names = { 'قرّب': '⏰ ميعاده قرّب', 'اتأخر': '⚠️ اتأخر', 'بعد': '💔 بعد عننا' };
+  return `<div class="card" style="margin-bottom:12px">${head}<div class="tw"><table>
+    <tr><th>القايمة</th><th>اتكلمنا</th><th>اشتروا</th><th>النسبة</th><th>مااتواصلناش</th><th>اشتروا</th><th>النسبة</th><th>الفرق</th><th>عملاء رجعوا بسبب المتابعة</th><th>الحكم</th></tr>
+    ${rows.map(([k, g]) => row(names[k] || k, g)).join('')}${rows.length > 1 ? row('الكل', tot) : ''}</table></div>
+    <p class="why" style="margin:8px 0 0">لقطات من ${D(firstSnap)} (${nd} يوم). المقارنة بتشمل عملاء ظهروا لأول مرة قبل ${D(addDays(META.ref || today(), -WINDOW))} على الأقل.</p>${how}</div>`;
+}
 /* ---------- أثر النصايح (18/11، طلبه) — بنصيحة ولا من غير؟ وأنهي نصايح أحسن؟ (مدير + صاحب الصيدلية) ---------- */
 function tipsHtml() {
   const from = addDays(today(), -60), seen = { y: new Set(), n: new Set() }, G = { y: { n: 0, w: 0 }, n: { n: 0, w: 0 } }, byId = {}, byCat = {};
@@ -539,8 +594,8 @@ function resView() {
       ${Object.entries(people).sort((a, b) => b[1].d30.size - a[1].d30.size).map(([k, p]) => `<tr><td>${esc(k)}</td><td>${p.d0.size}</td><td>${p.d7.size}</td><td><b>${p.d30.size}</b></td><td>${p.ok}</td><td>${p.won}</td><td>${M(p.rev)}</td></tr>`).join('')}
       </table></div><p class="why" style="margin:8px 0 0">الأرقام = عدد العملاء المختلفين اللي الموظف سجّل معاهم تواصل (أي نتيجة). «اتكلم معاهم» = اللي ردّوا.</p></div>` : '';
   $('#cbody', ROOT).innerHTML = `<p class="why">"اشترى بعد التواصل" بيتحسب لوحده: أي فاتورة للعميل من يوم المكالمة لحد ${WINDOW} يوم بعدها (من السيستم، مش بالزرار).
-    الفلوس = كل اللي اشتراه في الفترة دي.</p>${weeklyHtml()}${tipsHtml()}${byEmp}<div id="wonBox" class="card" style="margin-bottom:12px"><p class="sub">جاري تحميل تقرير «اتكلمنا واشتروا»…</p></div>${blocks}`;
-  loadWon();
+    الفلوس = كل اللي اشتراه في الفترة دي.</p>${weeklyHtml()}<div id="ctlBox"><div class="card" style="margin-bottom:12px"><p class="sub">جاري تحميل المقارنة بمجموعة ضابطة…</p></div></div>${tipsHtml()}${byEmp}<div id="wonBox" class="card" style="margin-bottom:12px"><p class="sub">جاري تحميل تقرير «اتكلمنا واشتروا»…</p></div>${blocks}`;
+  loadWon(); loadSnaps();
 }
 /* ---------- «اتكلمنا واشتروا» (17/11، طلبه — للمدير وصاحب الصيدلية بس) ----------
    السيرفر بيحسبه مع كل تحديث للقوايم ويرفعه على reports/crm_won (القواعد: الأدمن وصاحب الصيدلية بس). لكل عميل: مين كلّمه وإمتى،
