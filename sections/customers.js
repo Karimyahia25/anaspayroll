@@ -227,13 +227,13 @@ function bar() {
     const n = myCards().filter(c => !contactedRecently(c)).length;
     $('#cbar', ROOT).innerHTML = todayBtn() + `<button class="${ST.tab === 'mine' ? 'on' : ''}" data-tab="mine">👤 عملائي<span class="n">${n}</span></button>`
       + LISTS.map(([k, t]) => `<button class="${ST.tab === k ? 'on' : ''}" data-tab="${k}">${t}<span class="n">${cnt(k)}</span></button>`).join('')
-      + campBtns() + `<button class="${ST.tab === 'find' ? 'on' : ''}" data-tab="find">🔎 بحث بصنف</button>`;
+      + campBtns() + `${custBtn()}<button class="${ST.tab === 'find' ? 'on' : ''}" data-tab="find">🔎 بحث بصنف</button>`;
     $('#cbar', ROOT).querySelectorAll('button').forEach(b => b.onclick = () => { ST.tab = b.dataset.tab; ST.shown = 40; render(); });
     return;
   }
   $('#cbar', ROOT).innerHTML = todayBtn() + LISTS.map(([k, t]) => `<button class="${ST.tab === k ? 'on' : ''}" data-tab="${k}">${t}<span class="n">${cnt(k)}</span></button>`).join('')
     + campBtns()
-    + `<button class="${ST.tab === 'find' ? 'on' : ''}" data-tab="find">🔎 بحث بصنف</button>`
+    + `${custBtn()}<button class="${ST.tab === 'find' ? 'on' : ''}" data-tab="find">🔎 بحث بصنف</button>`
     + `<button class="${ST.tab === 'res' ? 'on' : ''}" data-tab="res">📈 النتايج</button>`
     + `<button class="${ST.tab === 'log' ? 'on' : ''}" data-tab="log">🗂️ سجل التواصل<span class="n">${LOG.length}</span></button>`;
   $('#cbar', ROOT).querySelectorAll('button').forEach(b => b.onclick = () => { ST.tab = b.dataset.tab; ST.shown = 40; render(); });
@@ -465,7 +465,7 @@ function results(days, src = LOG) {
 const OK_RES = ['تم', 'بعتنا واتس'];
 function weeklyHtml() {
   const rows = [];
-  for (let w = 0; w < 8; w++) {
+  for (let w = 0; w < Math.floor(LOG_DAYS / 7); w++) {   // السجل المحمّل LOG_DAYS يوم بس — أكتر من كده كان بيطلع أصفار غلط
     const to = addDays(today(), -7 * w), from = addDays(to, -6);
     const recs = LOG.filter(x => x.day >= from && x.day <= to), talked = recs.filter(x => OK_RES.includes(x.result));
     const wonBy = {}, seen = new Set();
@@ -955,7 +955,59 @@ async function requestRefresh() {
   } finally { REFR.busy = false; const b = $('#crefresh', ROOT); if (b) b.disabled = false; }
 }
 const wireRefresh = () => { const b = $('#crefresh', ROOT); if (b) b.onclick = requestRefresh; };
-function render() { kpis(); updBadge(); bar(); if (ST.tab === 'today') todayView(); else if (ST.tab === 'mine') mineView(); else if (ST.tab === 'baby') babyView(); else if (ST.tab === 'soc') socView(); else if (ST.tab === 'vit') vitView(); else if (ST.tab === 'price') priceView(); else if (ST.tab === 'find') findView(); else if (ST.tab === 'res') resView(); else if (ST.tab === 'log') logView(); else listView(); }
+/* ---------- 🔍 بحث بعميل (7/12، طلبه): اسم أو تليفون في كل العملاء المسجلين — مش بس القايمة المفتوحة ----------
+   من نفس بيانات «بحث بصنف» (crm_hist.cust: الاسم + التليفونات + آخر زيارة + العنوان للسوشيال). دوسة على الاسم = ملف العميل كامل (openProfile). */
+const CS = { q: '', shown: 30 };
+const normAr = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ـ/g, '')
+  .replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();   // الهمزات والتشكيل بيتشالوا في NFD
+let CIDX = null;
+function custIndex() {
+  const n = Object.keys(H.cust || {}).length;
+  if (CIDX && CIDX.n === n) return CIDX.rows;
+  const seen = new Set(), rows = [];
+  for (const [c, info] of Object.entries(H.cust || {})) {
+    seen.add(+c); const name = nm(info[0] || ''); if (!name) continue;
+    rows.push({ c: +c, name, ph: info[1] || [], last: info[2] || '', deliv: info[3], area: info[4] || '', street: info[5] || '' });
+  }
+  for (const c of CARDS.concat(SOCREM)) {          // عملاء في القوايم ومش في سجل المشتريات (نادر)
+    if (seen.has(c.id) || !nm(c.name)) continue;
+    rows.push({ c: c.id, name: nm(c.name), ph: c.phones || [], last: '', deliv: c.deliv, area: c.area && c.area !== 'مش متسجل' ? c.area : '', street: '' });
+  }
+  rows.forEach(r => { r.k = normAr(r.name); r.p = r.ph.join(' '); });
+  CIDX = { n, rows }; return rows;
+}
+function custRows() {
+  const toks = normAr(CS.q).split(' ').filter(Boolean);
+  if (!toks.length || toks.join('').length < 2) return null;
+  return custIndex().filter(r => toks.every(t => /^\d+$/.test(t) ? r.p.includes(t) : r.k.includes(t))).sort((a, b) => String(b.last).localeCompare(String(a.last)));
+}
+function custView() {
+  if (!histGate(custView)) return;
+  const rows = custRows(), inList = {};
+  CARDS.forEach(c => { inList[c.id] = c.status; });
+  const lbl = s => { const l = LISTS.find(x => x[0] === s); return l ? l[1] : ''; };
+  $('#cbody', ROOT).innerHTML = `<p class="why">اكتب جزء من اسم العميل أو تليفونه (حرفين أو أكتر) — بيدوّر في كل العملاء المسجلين. دوس على الاسم يفتح ملفه كامل (مشترياته والتواصل معاه).</p>
+    <div class="ctl"><input type="search" id="csq" placeholder="اسم العميل أو التليفون — مثلاً: محمد علي، أو 0128…" value="${esc(CS.q)}" autocomplete="off"></div>
+    ${rows === null ? '<div class="banner">اكتب حرفين أو أكتر للبحث.</div>' : `<p class="why"><b>${N(rows.length)}</b> نتيجة${rows.length > CS.shown ? ` — بعرض أول ${CS.shown}` : ''}.</p>
+    <div class="hl">${rows.slice(0, CS.shown).map(r => {
+      const L = logsOf(r.c)[0], st = lbl(inList[r.c]), where = [r.area, r.street].filter(Boolean).join(' — ');
+      return `<div class="hr"><div class="hn prof" data-prof="${r.c}">${esc(r.name)}${r.deliv ? ' <span class="bd dl">توصيل</span>' : ''}${SOC_RX.test(r.name) ? ' <span class="bd" style="background:#C2417A">سوشيال</span>' : ''}${hasDisc(r.name) ? ' <span class="bd" style="background:#C2417A">خصم</span>' : ''}</div>
+        <div class="ph">${r.ph.length ? r.ph.map(phBtn).join('') : '<span class="hs">مفيش رقم</span>'}</div>
+        ${where ? `<div class="hs">📍 ${esc(where)}</div>` : ''}
+        <div class="hs">${r.last ? `🛒 آخر زيارة ${D(r.last)} (من ${days(ago(r.last))})` : 'مفيش زيارات متسجلة'}${st ? ` · في قايمة ${st}` : ''}${L ? ` · 📞 آخر تواصل: ${esc(L.result)} يوم ${D(L.day)}${L.byName ? ' (' + esc(L.byName) + ')' : ''}` : ''}</div></div>`;
+    }).join('') || '<div class="banner">مفيش عميل بالاسم أو الرقم ده.</div>'}</div>
+    ${rows.length > CS.shown ? `<button class="ghost more" id="csmore">عرض المزيد (${rows.length - CS.shown})</button>` : ''}`}`;
+  const body = $('#cbody', ROOT), inp = $('#csq', body);
+  inp.oninput = e => { CS.q = e.target.value; CS.shown = 30; const p = e.target.selectionStart; custView(); const i = $('#csq', ROOT); i.focus(); i.setSelectionRange(p, p); };
+  if (!CS.q) inp.focus();
+  if ($('#csmore', body)) $('#csmore', body).onclick = () => { CS.shown += 30; custView(); };
+  body.querySelectorAll('[data-prof]').forEach(x => x.onclick = () => openProfile(+x.dataset.prof));
+  if (!matchMedia('(pointer:coarse)').matches) body.querySelectorAll('.ph a').forEach(x => x.onclick = e => { e.preventDefault(); copy(x.href.replace('tel:', ''), 'الرقم اتنسخ ✓'); });
+  wireCpn(body);
+}
+const custBtn = () => `<button class="${ST.tab === 'cust' ? 'on' : ''}" data-tab="cust">🔍 بحث بعميل</button>`;
+
+function render() { kpis(); updBadge(); bar(); if (ST.tab === 'today') todayView(); else if (ST.tab === 'mine') mineView(); else if (ST.tab === 'baby') babyView(); else if (ST.tab === 'soc') socView(); else if (ST.tab === 'vit') vitView(); else if (ST.tab === 'price') priceView(); else if (ST.tab === 'cust') custView(); else if (ST.tab === 'find') findView(); else if (ST.tab === 'res') resView(); else if (ST.tab === 'log') logView(); else listView(); }
 
 /* ---------- أدوات ---------- */
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
