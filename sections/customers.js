@@ -80,6 +80,7 @@ function css() {
 #crmRoot .act button{min-height:44px;font-size:13.5px;padding:8px 12px}
 #crmRoot .act button.r-wa{background:#128C7E}#crmRoot .act button.r-ok{background:#1B7F3B}#crmRoot .act button.r-nr{background:#B0761F}#crmRoot .act button.r-no{background:#7F8C8D}#crmRoot .act button.r-bad{background:#A32E1E}
 #crmRoot .last{font-size:12.5px;margin-top:8px;padding:7px 10px;border-radius:10px;background:var(--paper)}
+#crmRoot .last.nt{background:#FFF6D6;color:var(--ink)}
 #crmRoot .last.win{background:color-mix(in srgb,#1B7F3B 14%,var(--card));color:var(--ink);font-weight:600}
 #crmRoot details.msg{margin-top:6px}#crmRoot details.msg summary{cursor:pointer;color:var(--green);font-size:13px;font-weight:700}
 #crmRoot details.msg pre{white-space:pre-wrap;font-family:inherit;font-size:13px;background:var(--paper);padding:10px;border-radius:10px;margin:6px 0 0;line-height:1.8}
@@ -103,7 +104,7 @@ function css() {
 
 /* ---------- بيانات ---------- */
 async function load() {
-  if (LOCAL) { ({ meta: META, cards: CARDS, visits: VIS, log: LOG } = LOCAL); dropSocial(); await loadPrices(); return true; }
+  if (LOCAL) { ({ meta: META, cards: CARDS, visits: VIS, log: LOG } = LOCAL); dropSocial(); await loadPrices(); await loadNotes(); return true; }
   const m = await getDoc(doc(DB, 'crm', 'meta'));
   if (!m.exists()) return false;
   META = JSON.parse(m.data().d); const n = m.data().chunks; CARDS = [];
@@ -116,6 +117,7 @@ async function load() {
     : await loadAllLog();
   CLAIM = {}; (await getDocs(query(collection(DB, 'crm_claim'), where('at', '>=', addDays(today(), -CLAIM_DAYS))))).docs.forEach(d => { CLAIM[d.id] = d.data(); });
   await loadPrices();
+  await loadNotes();
   dropSocial();
   return true;
 }
@@ -346,13 +348,13 @@ function card(c) {
     <ul class="its">${its}</ul>
     <div class="ph">${c.phones.length ? c.phones.map(phBtn).join('') : '<span class="meta">مفيش رقم متسجل</span>'}</div>
     <details class="msg"><summary>الرسالة</summary><pre>${esc(msgOf(c))}</pre></details>
-    <div class="act"><button class="ghost" data-copy="${c.id}">📋 نسخ الرسالة</button>
+    <div class="act"><button class="ghost" data-copy="${c.id}">📋 نسخ الرسالة</button>${noteBtn(c.id)}
       ${tkOf(c) ? `<button class="ghost" data-newtip="${c.id}">🔄 غيّر النصيحة</button><button class="ghost" data-notip="${c.id}">${NOTIP[c.id] ? '💡 بنصيحة' : '🚫 من غير نصيحة'}</button>` : ''}
       ${ROLE === 'emp' && !ow ? `<button data-claim="${c.id}">✋ أنا هتابعه</button>` : ''}
       ${edit && (ROLE !== 'emp' || me) ? RES.map(([k, t, cl]) => `<button class="r-${cl}" data-res="${k}" data-id="${c.id}">${t}</button>`).join('') : ''}</div>
     ${ow ? `<div class="asg">👤 ${me ? 'معاك' : `مع <b>${esc(ow.name)}</b>`} من ${ow.at === today() ? 'النهارده' : D(ow.at)}
         ${ROLE === 'admin' || me ? `<button class="ghost sm" data-unclaim="${c.id}">${me ? 'سيبه لحد تاني' : 'شيل الاسم'}</button>` : ''}</div>` : ''}
-    ${last}</div>`;
+    ${last}${noteBox(c.id)}</div>`;
 }
 function listView() {
   const L = LISTS.find(x => x[0] === ST.tab), rows = filtered();
@@ -380,7 +382,7 @@ function hooks(b) {
   b.querySelectorAll('[data-notip]').forEach(x => x.onclick = () => { const id = +x.dataset.notip; NOTIP[id] = !NOTIP[id]; x.textContent = NOTIP[id] ? '💡 بنصيحة' : '🚫 من غير نصيحة'; refreshMsg(id, x); });
   // على الكمبيوتر مفيش تليفون يتصل: الدوسة على الرقم بتنسخه بدل ما تفتح برنامج اتصال
   if (!matchMedia('(pointer:coarse)').matches) b.querySelectorAll('.ph a').forEach(x => x.onclick = e => { e.preventDefault(); copy(x.href.replace('tel:', ''), 'الرقم اتنسخ ✓'); });
-  wireCpn(b);
+  wireCpn(b); wireNotes(b);
   b.querySelectorAll('[data-res]').forEach(x => x.onclick = () => record(+x.dataset.id, x.dataset.res, x));
   b.querySelectorAll('[data-claim]').forEach(x => x.onclick = async () => {
     x.disabled = true;
@@ -399,9 +401,26 @@ function myCards() {
   return Object.keys(CLAIM).filter(id => mine(+id)).map(id => cardOf(+id)).filter(Boolean);
 }
 /* ---------- 🎯 هدف اليوم (18/11، طلبه): 20 عميل لكل موظف، بترتيب ذكي ----------
-   الترتيب = قيمة العميل في الشهر × (قرّب ×1.5 · اتأخر ×1.2 · بعد عننا ×0.8)؛ اللي «فكّرني» النهارده الأول، وبعدهم المحجوزين للموظف، وبعدهم الباقي.
+   الترتيب = قيمة العميل في الشهر × احتمال إنه يشتري بعد المكالمة (مقاس من سجلنا — stWeights)؛ اللي «فكّرني» النهارده الأول، وبعدهم المحجوزين للموظف، وبعدهم الباقي.
    العملاء من غير تليفون أو اللي عليهم اسم زميل مش بيظهروا. الهدف رقم ثابت (DAILY_TARGET) مش بيتغير بساعات الشغل. */
-const DAILY_TARGET = 20, W_ST = { 'قرّب': 1.5, 'اتأخر': 1.2, 'بعد': 0.8 };
+const DAILY_TARGET = 20;
+/* (8/12) الأوزان بقت مقاسة مش تخمين: نسبة اللي اشتروا بعد ما اتكلمنا معاهم لكل قايمة (أول تواصل لكل عميل، المدة المقفولة بس = أقدم من 14 يوم).
+   البداية = اللي اتقاس 7/12 (قرّب 46٪ · اتأخر 31٪ · بعد عننا 4٪) وبتتعدّل مع كل تواصل جديد (K=20 كأنه 20 مكالمة من القيمة الأولى). دي نسبة خام — لسه فيها اللي كان هيشتري لوحده؛
+   لما المجموعة الضابطة تنضج (~21/12) نبدّلها بالفرق الحقيقي. */
+const W_PRIOR = { 'قرّب': 0.46, 'اتأخر': 0.31, 'بعد': 0.04 };
+let WCACHE = null;
+function stWeights() {
+  const key = LOG.length + '|' + today();
+  if (WCACHE && WCACHE.k === key) return WCACHE;
+  const cut = addDays(today(), -WINDOW), first = new Map(), by = {};
+  for (const r of [...LOG].sort((a, b) => a.day.localeCompare(b.day)))
+    if (OK_RES.includes(r.result) && r.day <= cut && W_PRIOR[r.list] != null) { const k = r.list + '|' + r.cust; if (!first.has(k)) first.set(k, r); }
+  for (const r of first.values()) { const p = by[r.list] || (by[r.list] = { n: 0, w: 0 }); p.n++; if (boughtAfter(r)) p.w++; }
+  const w = {}, K = 20;
+  for (const st of Object.keys(W_PRIOR)) { const p = by[st] || { n: 0, w: 0 }; w[st] = (p.w + K * W_PRIOR[st]) / (p.n + K); }
+  WCACHE = { k: key, w, by };
+  return WCACHE;
+}
 const TD = { shown: 20 };
 const todayDone = () => new Set(LOG.filter(x => x.day === today() && (ROLE !== 'emp' || x.byName === MY.name)).map(x => x.cust)).size;
 function queue() {
@@ -409,7 +428,8 @@ function queue() {
   const add = c => { if (ok(c) && !seen.has(c.id)) { seen.add(c.id); out.push(c); } };
   if (ROLE === 'emp') myCards().forEach(add);
   CARDS.forEach(c => { if (!(ROLE === 'emp' && owner(c.id))) add(c); });
-  const sc = c => (c.monthly || 0) * (W_ST[c.status] || 1) + (remindDue(c) ? 1e7 : 0) + (ROLE === 'emp' && mine(c.id) ? 1e5 : 0);
+  const W = stWeights().w;
+  const sc = c => (c.monthly || 0) * (W[c.status] || 0.2) + (remindDue(c) ? 1e7 : 0) + (ROLE === 'emp' && mine(c.id) ? 1e5 : 0);
   return out.sort((a, b) => sc(b) - sc(a));
 }
 function todayView() {
@@ -419,7 +439,7 @@ function todayView() {
       <b style="font-size:16px">🎯 ${ROLE === 'emp' ? 'هدفك النهارده' : 'الفريق النهارده'}: ${done} ${ROLE === 'emp' ? 'من ' + DAILY_TARGET : 'عميل'}</b>
       <span class="meta">${ROLE !== 'emp' ? '' : done >= DAILY_TARGET ? '🎉 خلّصت هدف اليوم — كمّل لو تقدر' : `فاضل ${left} عميل`}${due ? ` · ⏰ ${due} فكّرني النهارده` : ''}</span></div>
       ${ROLE === 'emp' ? `<div style="height:10px;border-radius:99px;background:var(--line);margin-top:8px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${done >= DAILY_TARGET ? '#1B7F3B' : '#FFC83D'};border-radius:99px"></div></div>` : ''}</div>
-    <p class="why">اللي مرتبين لك: <b>⏰ فكّرني النهارده</b> الأول، وبعدهم عملاءك المحجوزين، وبعدهم الأعلى قيمة. الترتيب = قيمة العميل في الشهر × (قرّب ×1.5 · اتأخر ×1.2 · بعد عننا ×0.8). من غير تليفون أو عليه اسم زميل مش بيظهر.</p>
+    <p class="why">اللي مرتبين لك: <b>⏰ فكّرني النهارده</b> الأول، وبعدهم عملاءك المحجوزين، وبعدهم الأعلى قيمة. الترتيب = قيمة العميل في الشهر × احتمال إنه يشتري بعد المكالمة: ${Object.entries(stWeights().w).map(([k, v]) => `${k} ${Math.round(v * 100)}٪`).join(' · ')} (مقاسة من تواصلنا الفعلي). من غير تليفون أو عليه اسم زميل مش بيظهر.</p>
     <div id="clist">${q.slice(0, TD.shown).map(card).join('') || '<div class="banner">مفيش عملاء متاحين دلوقتي.</div>'}</div>
     ${q.length > TD.shown ? `<button class="ghost more" id="tmore">عرض المزيد (${q.length - TD.shown})</button>` : ''}`;
   const b = $('#cbody', ROOT);
@@ -715,11 +735,12 @@ async function openProfile(id) {
       ${info[2] ? `<div class="meta">🛒 آخر زيارة للصيدلية: ${D(info[2])} (من ${days(ago(info[2]))})</div>` : ''}
       ${chron.length ? section('⏰ أصناف بنتابعها معاه', `<ul class="its">${chron.map(i => `<li><span>${esc(nm(i[0]))}</span><span class="s">كل ${i[1]} يوم (${esc(i[2])}) · <b>يخلص حوالي ${D(i[4])}</b></span></li>`).join('')}</ul>`) : ''}
       ${section(`🧾 آخر 90 يوم (${vis.length} فاتورة — ${M(vTot)})`, vis.length ? `<div class="tw"><table><tr><th>اليوم</th><th>قيمة الفواتير</th></tr>${vis.slice(0, 12).map(x => `<tr><td>${D(x[0])} (${days(ago(x[0]))})</td><td>${M(x[1])}</td></tr>`).join('')}</table></div>${vis.length > 12 ? `<div class="meta">+ ${vis.length - 12} أقدم</div>` : ''}` : '<div class="meta">مفيش فواتير في آخر 90 يوم.</div>')}
+      ${section('📝 ملاحظات', noteBox(id) + `<div class="act">${noteBtn(id)}</div>`)}
       ${section(`💊 الأصناف اللي اشتراها (${buys.length}) — من أول 2024`, buys.length ? `<div class="tw"><table><tr><th>الصنف</th><th>اشتراه</th><th>آخر مرة</th></tr>${rows.map(x => `<tr><td>${esc(x.n)}</td><td>${times(x.times)}</td><td>${D(x.last)} · من ${days(ago(x.last))}</td></tr>`).join('')}</table></div>${buys.length > 25 && !ov._all ? '<button class="ghost more" id="pfAll">عرض كل الأصناف</button>' : ''}` : '<div class="meta">مفيش مشتريات متسجلة.</div>')}
       ${section(`📞 التواصل معاه (${logs.length})`, `${ROLE === 'emp' && !MY.dev ? '<div class="meta">بتشوف التواصل اللي سجّلته إنت بس.</div>' : ''}${logs.length ? `<div class="tw"><table><tr><th>اليوم</th><th>النتيجة</th><th>الموظف</th><th>ملاحظة</th><th>اشترى بعدها؟</th></tr>${logs.slice(0, 12).map(r => { const w = boughtAfter(r); return `<tr><td>${D(r.day)}</td><td>${esc(r.result)}${r.remind ? ' ⏰' : ''}</td><td>${esc(r.byName || '')}</td><td>${esc(r.note || '')}</td><td>${w ? '✅ ' + M(w.amt) : ''}</td></tr>`; }).join('')}</table></div>` : '<div class="meta">لسه محدش سجّل تواصل معاه.</div>'}`)}`;
     $('#pfX', ov).onclick = () => ov.remove();
     if ($('#pfAll', ov)) $('#pfAll', ov).onclick = () => { ov._all = true; draw(); };
-    wireCpn(ov);
+    wireCpn(ov); wireNotes(ov);
     if (!matchMedia('(pointer:coarse)').matches) ov.querySelectorAll('.ph a').forEach(x => x.onclick = e => { e.preventDefault(); copy(x.href.replace('tel:', ''), 'الرقم اتنسخ ✓'); });
   };
   draw();
@@ -766,6 +787,74 @@ function custsFor(ids, from) {
   }
   return Object.values(per).sort((a, b) => b.last.localeCompare(a.last));
 }
+/* ---------- 📝 ملاحظات العميل (8/12، طلبه) ----------
+   crm_notes/{كود العميل} = {text, byName, uid, at, day} — ملاحظة واحدة مشتركة للفريق (بتظهر على الكارت وفي ملف العميل). المسح = حفظ نص فاضي (علشان الكاش التدريجي يشوفه).
+   بتتقرا كاش تدريجي زي سجل التواصل (قراية كاملة أول فتحة في اليوم). لو القواعد لسه متنشرتش: الزرار بيقول كده والباقي شغال عادي. */
+const NOTES = {};
+let NOTES_ERR = '';
+const NOTEC_KEY = 'crm_notes_cache_v1';
+async function loadNotes() {
+  if (LOCAL) { Object.assign(NOTES, LOCAL.notes || {}); return; }
+  const uid = logUid(); let c = null; try { c = JSON.parse(localStorage.getItem(NOTEC_KEY) || 'null'); } catch (e) {}
+  const ok = !!(c && c.u && c.u === uid && c.fullDay === today() && c.map);
+  try {
+    const q = ok ? query(collection(DB, 'crm_notes'), where('at', '>', new Date(new Date(c.last || '1970-01-01T00:00:00.000Z').getTime() - LOGC_OVERLAP).toISOString())) : collection(DB, 'crm_notes');
+    const map = ok ? c.map : {};
+    (await getDocs(q)).docs.forEach(d => { map[d.id] = d.data(); });
+    Object.assign(NOTES, map); NOTES_ERR = '';
+    try { localStorage.setItem(NOTEC_KEY, JSON.stringify({ u: uid, fullDay: ok ? c.fullDay : today(), last: lastAtOf(Object.values(map)), map })); } catch (e) {}
+  } catch (e) { NOTES_ERR = e.code || e.message || 'error'; }
+}
+async function saveNote(id, text) {
+  const rec = { text: String(text).trim().slice(0, 500), byName: MY.name || '', uid: logUid(), at: new Date().toISOString(), day: today() };
+  if (!LOCAL) await setDoc(doc(DB, 'crm_notes', String(id)), rec);
+  NOTES[id] = rec;
+  if (!LOCAL) { try { const c = JSON.parse(localStorage.getItem(NOTEC_KEY) || 'null'); if (c && c.map) { c.map[id] = rec; c.last = lastAtOf(Object.values(c.map)); localStorage.setItem(NOTEC_KEY, JSON.stringify(c)); } } catch (e) {} }
+}
+const noteView = id => { const n = NOTES[id]; return n && n.text ? `<div class="last nt">📝 ${esc(n.text)} <span class="meta">— ${esc(n.byName || '')} · ${D(n.day)}</span></div>` : ''; };
+const noteBox = id => `<div data-ntb="${id}">${noteView(id)}</div>`;
+const noteBtn = id => ROLE === 'admin' || ROLE === 'emp' ? `<button class="ghost" data-note="${id}">📝 ${NOTES[id] && NOTES[id].text ? 'عدّل الملاحظة' : 'ملاحظة'}</button>` : '';
+function wireNotes(b) {
+  b.querySelectorAll('[data-note]').forEach(x => x.onclick = () => {
+    const id = +x.dataset.note, box = b.querySelector(`[data-ntb="${id}"]`); if (!box) return;
+    if (NOTES_ERR) { toast('الملاحظات لسه مش شغالة — القواعد محتاجة نشر (' + NOTES_ERR + ')'); return; }
+    box.innerHTML = `<textarea rows="3" maxlength="500" style="width:100%" placeholder="ملاحظة عن العميل — مثلاً: بيفضل التوصيل بعد العصر · الدوا لوالده · بيدفع فيزا">${esc((NOTES[id] || {}).text || '')}</textarea>
+      <div class="act"><button data-nsave>حفظ</button><button class="ghost" data-ncancel>إلغاء</button></div>`;
+    $('[data-ncancel]', box).onclick = () => { box.innerHTML = noteView(id); };
+    $('[data-nsave]', box).onclick = async e => {
+      e.target.disabled = true;
+      try { await saveNote(id, $('textarea', box).value); box.innerHTML = noteView(id); x.textContent = '📝 ' + (NOTES[id].text ? 'عدّل الملاحظة' : 'ملاحظة'); toast('الملاحظة اتحفظت ✓'); }
+      catch (er) { e.target.disabled = false; toast('متحفظتش: ' + (er.code || er.message)); }
+    };
+  });
+}
+/* ---------- 🔔 ابلغني لما يوصل (8/12، طلبه) ----------
+   من «بحث بصنف/بحث بعميل»: الموظف يسجّل صنف العميل مستنيه ← crm_wait. السيرفر بيقراها كأنها صف في شيت طلبات العملاء (cust_orders.site_rows)،
+   فنفس خط السير شغال: تنبيه جروب الفرع لما الصنف يوصل · المتأخر · «🧍 طلب عميل» في الطلبية · وواتساب «الصنف وصل» للعميل (لو اتفعّل). */
+function waitBtn(id, item) {
+  return ROLE === 'admin' || ROLE === 'emp' ? `<button class="ghost" data-wait="${id}" data-witem="${esc(nm(item || ''))}">🔔 ابلغني لما يوصل</button>` : '';
+}
+const waitBox = id => `<div data-wtb="${id}"></div>`;
+const cairoNow = () => new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 19);
+function wireWait(b) {
+  b.querySelectorAll('[data-wait]').forEach(x => x.onclick = () => {
+    const id = +x.dataset.wait, box = b.querySelector(`[data-wtb="${id}"]`); if (!box) return;
+    const info = (H && H.cust && H.cust[id]) || ['', [], null], phone = ((info[1] || [])[0]) || '';
+    box.innerHTML = `<div class="last"><b>🔔 تسجيل طلب — هنبلغكم لما الصنف يوصل</b>
+      <div class="ctl" style="margin-top:6px"><input type="search" data-wi placeholder="اسم الصنف" value="${esc(x.dataset.witem)}"><input type="number" data-wq min="1" max="50" value="1" style="max-width:90px" aria-label="الكمية"></div>
+      ${phone ? '' : '<div class="meta" style="color:#A32E1E">⚠️ العميل ده مفيش له رقم متسجل — التنبيه هيوصل للفرع بس، مش هنقدر نبلّغ العميل.</div>'}
+      <div class="act"><button data-wsave>سجّل</button><button class="ghost" data-wcancel>إلغاء</button></div></div>`;
+    $('[data-wcancel]', box).onclick = () => { box.innerHTML = ''; };
+    $('[data-wsave]', box).onclick = async e => {
+      const item = $('[data-wi]', box).value.trim(), qty = String(Math.max(1, Math.min(50, +$('[data-wq]', box).value || 1)));
+      if (item.length < 3) { toast('اكتب اسم الصنف'); return; }
+      e.target.disabled = true;
+      const rec = { item: item.slice(0, 120), qty, cust: nm(info[0] || (cardFor(id) || {}).name || String(id)).slice(0, 80), custId: String(id), phone, emp: MY.name || '', uid: logUid(), at: cairoNow(), st: '' };
+      try { if (!LOCAL) await addDoc(collection(DB, 'crm_wait'), rec); box.innerHTML = `<div class="last win">🔔 اتسجّل: ${esc(item)} × ${qty} — هيظهر تنبيه في جروب الفرع أول ما يوصل (بيتفحص كل نص ساعة).</div>`; }
+      catch (er) { e.target.disabled = false; toast(er.code === 'permission-denied' ? 'التسجيل لسه مش شغال — القواعد محتاجة نشر' : 'متسجلش: ' + (er.code || er.message)); }
+    };
+  });
+}
 /* ---------- رسالة متابعة جنب نتايج البحث (7/12، طلبه — الصنف الناقص اللي رجع، أو متابعة عميل على صنف) ----------
    «بحث بصنف» ← الصنف اللي بتدوّر عليه · «بحث بعميل» ← مربع «الصنف» (اختياري). نوعين: ✅ الصنف متوفر · 🔔 متابعة. من غير جرعات ولا خصومات.
    نسخ الرسالة + أزرار النتيجة (بتتسجل في سجل التواصل بقايمة «بحث صنف/بحث عميل»). */
@@ -782,10 +871,10 @@ function fuBox(id, name, item, status) {
   const msg = itemMsg(name, item, FU.mode), edit = ROLE === 'admin' || ROLE === 'emp';
   CUSTOM[id] = { id, name, status, monthly: 0, msg };
   return `<details class="msg"><summary>الرسالة</summary><pre>${esc(msg)}</pre></details>
-    <div class="act"><button class="ghost" data-fucopy="${id}">📋 نسخ الرسالة</button>${edit ? RES.map(([k, t, cl]) => `<button class="r-${cl}" data-res="${k}" data-id="${id}">${t}</button>`).join('') : ''}</div>${lastBox(id)}`;
+    <div class="act"><button class="ghost" data-fucopy="${id}">📋 نسخ الرسالة</button>${edit ? RES.map(([k, t, cl]) => `<button class="r-${cl}" data-res="${k}" data-id="${id}">${t}</button>`).join('') : ''}${waitBtn(id, item)}${noteBtn(id)}</div>${lastBox(id)}${noteBox(id)}${waitBox(id)}`;
 }
 // النسخ هنا بينسخ النص اللي ظاهر بالظبط (مش msgOf — دي بتضيف نصيحة/سطر سوشيال وبتعيد صياغة رسالة القوايم)
-const wireFu = b => b.querySelectorAll('[data-fucopy]').forEach(x => x.onclick = () => copy(CUSTOM[+x.dataset.fucopy].msg));
+const wireFu = b => { b.querySelectorAll('[data-fucopy]').forEach(x => x.onclick = () => copy(CUSTOM[+x.dataset.fucopy].msg)); wireWait(b); };
 function findView() {
   const body = $('#cbody', ROOT);
   if (!H) {
