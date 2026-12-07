@@ -144,7 +144,7 @@ onAuthStateChanged(auth, async user => {
   }
   show('app');
   try {
-    const m = await import('../sections/whatsapp.js?v=17');
+    const m = await import('../sections/whatsapp.js?v=18');
     await m.mountWhatsApp($('waRoot'), STAFF ? { startTab: 'inbox', mode: 'staff', keyLs: 'wa_staff_key' } : { startTab: 'inbox' });
   } catch (e) { $('waRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل الشاشة: ${esc(e.code || e.message)}</div>`; }
   pushUi().catch(() => { });

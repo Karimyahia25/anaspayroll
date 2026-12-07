@@ -437,9 +437,10 @@ export function holdDate(now = new Date(), days = 2) {            // نفس حس
   return `${AR_DAYS[t.getUTCDay()]} ${t.getUTCDate()}/${t.getUTCMonth() + 1}`;
 }
 const arrivedText = name => `أهلاً ${name} 👋 الصنف اللي طلبته من صيدلية د/أنس نحيلة وصل، وهنحجزه لحضرتك لحد ${holdDate()}. تقدر تعدّي علينا أو نوصله لحد باب بيتك. للتواصل 01288827555.\n— صيدلية د/أنس نحيلة · فاتحين 24 ساعة`;
-let ARR = null, ARR_DONE = null;
+let ARR = null, ARR_DONE = null, ARR_CFG = null;
 async function loadArrived() {
-  if (LOCAL) { ARR = LOCAL.arrived || { rows: [] }; ARR_DONE = ARR_DONE || LOCAL.arrDone || {}; return; }
+  if (LOCAL) { ARR = LOCAL.arrived || { rows: [] }; ARR_DONE = ARR_DONE || LOCAL.arrDone || {}; ARR_CFG = ARR_CFG || LOCAL.arrCfg || {}; return; }
+  if (!ARR_CFG) { const c = await getDoc(doc(DB, 'crm', 'wa_arr_cfg')); ARR_CFG = c.exists() ? c.data() : {}; }
   const d = await getDoc(doc(DB, 'crm', 'wa_arrived')); ARR = d.exists() ? JSON.parse(d.data().d) : { rows: [] };
   if (!ARR_DONE) { const x = await getDoc(doc(DB, 'crm', 'wa_arr_done')); ARR_DONE = x.exists() ? JSON.parse(x.data().d) : {}; }
 }
@@ -451,23 +452,32 @@ const ARR_ERR = { optout: 'داس «وقف التذكير» قبل كده', 'alr
 
 async function renderArrived(body) {
   ARR = null; await loadArrived();
-  const rows = ARR.rows || [], pend = rows.filter(r => !ARR_DONE[r.id]), done = rows.filter(r => ARR_DONE[r.id]);
+  const isAuto = r => r.auto === 'sent' || r.auto === 'dup';                      // السيرفر بعت أوتوماتيك (sent) أو العميل اتبعتله النهارده على صنف تاني (dup)
+  const rows = ARR.rows || [], pend = rows.filter(r => !ARR_DONE[r.id] && !isAuto(r)), done = rows.filter(r => ARR_DONE[r.id] || isAuto(r));
   const card = (r, fin) => {
-    const d = ARR_DONE[r.id], phOk = /^01[0125]\d{8}$/.test(r.ph || '');
+    const d = ARR_DONE[r.id] || (isAuto(r) ? [Date.parse((r.autoAt || r.at || '').replace(' ', 'T')) || Date.now(), r.auto === 'dup' ? 'dup' : 'auto'] : null), phOk = /^01[0125]\d{8}$/.test(r.ph || '');
     const rec = r.stock > 0 ? `${r.stock} علبة دلوقتي` : '⚠️ الرصيد صفر دلوقتي';
     return `<div class="wrow" data-arr="${esc(r.id)}"><div class="wmain">
-      <div class="wname">${esc(r.cust || 'عميل')} ${r.sure ? '' : '<span class="tag late">❓ اتأكد إنه نفس الصنف</span>'}${fin ? `<span class="tag">${d[1] === 'sent' ? '✅ اتبعتله' : '⏭ تخطّيته'} ${esc(dm(new Date(d[0]).toISOString().slice(0, 16).replace('T', ' ')))}</span>` : ''}</div>
+      <div class="wname">${esc(r.cust || 'عميل')} ${r.sure ? '' : '<span class="tag late">❓ اتأكد إنه نفس الصنف</span>'}${fin ? `<span class="tag">${{ sent: '✅ اتبعتله', auto: '🤖 اتبعتله أوتوماتيك', dup: '🤖 اتبعتله النهارده على صنف تاني' }[d[1]] || '⏭ تخطّيته'} ${esc(dm(new Date(d[0]).toISOString().slice(0, 16).replace('T', ' ')))}</span>` : ''}</div>
       <div class="wsub"><b>${esc(r.item)}</b> — وصل ${esc(dm(r.arrived))}${r.sup ? ' من ' + esc(r.sup) : ''} · ${rec}
         <br>طلبه «${esc(r.ask)}» يوم ${esc(dm(r.asked))} · ${esc(r.emp)}${r.note ? ' · ' + esc(r.note) : ''}
         <br>📱 ${phOk ? esc(r.ph) : '<span class="tag late">مفيش رقم — كلّموه يدوي</span>'} · في الرسالة: <b>${esc(r.name)}</b></div>
-      ${fin ? '' : `<div class="wact"><details class="wtpl"><summary>👁 شوف الرسالة اللي هتتبعت</summary><pre>${esc(arrivedText(r.name))}</pre></details>
+      ${!fin && /^fail:/.test(r.auto || '') ? `<div class="res">⚠️ الإرسال الأوتوماتيك فشل (${esc(r.auto.slice(5))}) — ابعت بإيدك أو كلّمه</div>` : ''}${fin ? '' : `<div class="wact"><details class="wtpl"><summary>👁 شوف الرسالة اللي هتتبعت</summary><pre>${esc(arrivedText(r.name))}</pre></details>
         <button type="button" class="wbtn" data-asend="${esc(r.id)}" ${phOk ? '' : 'disabled'}>📤 ابعت «الصنف وصل»</button>
         <button type="button" class="wbtn" data-askip="${esc(r.id)}">⏭ كلّمته بنفسي / مش محتاج</button></div>`}
       ${ST.res['a' + r.id] ? `<div class="res">${esc(ST.res['a' + r.id])}</div>` : ''}</div></div>`;
   };
-  body.innerHTML = `<p class="sub">أصناف وصلت لطلبات عملاء آخر 7 أيام (بتتحدّث مع تنبيه جروب الفرع كل نص ساعة). «ابعت» = رسالة معاملاتية قصيرة من الرقم الرسمي (≈ نص جنيه لو ميتا قبلتها Utility) من غير اسم الدوا — <b>${pend.length}</b> مستني.</p>
+  const autoOn = String(ARR_CFG && ARR_CFG.auto) === 'true';
+  body.innerHTML = `<label class="banner" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px"><input type="checkbox" id="waAuto" ${autoOn ? 'checked' : ''}><span>🤖 <b>إرسال أوتوماتيك</b> لما الصنف يوصل — ${autoOn ? '<b>شغّال</b>' : 'مقفول'}. السيرفر بيبعت لوحده بس: الأصناف <b>المؤكدة</b> (مش ❓) · العميل ليه رقم · الصنف لسه عليه رصيد · وصل من أقل من 36 ساعة · من 10ص لـ 9م. الباقي بيفضل هنا للإرسال اليدوي.</span></label>
+    <p class="sub">أصناف وصلت لطلبات عملاء آخر 7 أيام (بتتحدّث مع تنبيه جروب الفرع كل نص ساعة). «ابعت» = رسالة معاملاتية قصيرة من الرقم الرسمي (≈ نص جنيه لو ميتا قبلتها Utility) من غير اسم الدوا — <b>${pend.length}</b> مستني.</p>
     ${pend.map(r => card(r, false)).join('') || '<p class="sub">مفيش أصناف جديدة وصلت لطلبات عملاء.</p>'}
     ${done.length ? `<details style="margin-top:10px"><summary class="sub">✔ اتعالجوا (${done.length})</summary>${done.map(r => card(r, true)).join('')}</details>` : ''}`;
+  $('#waAuto', body).onchange = async e => {
+    const on = e.target.checked;
+    if (on && !confirm('أشغّل الإرسال الأوتوماتيك؟\nكل صنف مؤكد يوصل لطلب عميل هيتبعتله رسالة «الصنف وصل» لوحدها (≈ نص جنيه للرسالة) من الرقم الرسمي، من 10ص لـ 9م.\nتقدر تقفله في أي وقت من هنا.')) { e.target.checked = false; return; }
+    ARR_CFG = { auto: on ? 'true' : 'false', at: String(Date.now()) };
+    try { if (!LOCAL) await setDoc(doc(DB, 'crm', 'wa_arr_cfg'), ARR_CFG); } catch (er) { alert('مقدرتش أحفظ: ' + (er.code || er.message)); ARR_CFG = {}; }
+    render(true); };
   body.querySelectorAll('button[data-askip]').forEach(b => b.onclick = async () => {
     ARR_DONE[b.dataset.askip] = [Date.now(), 'skip']; b.disabled = true;
     try { await saveArrDone(); } catch (e) { delete ARR_DONE[b.dataset.askip]; alert('مقدرتش أحفظ: ' + (e.code || e.message)); }
