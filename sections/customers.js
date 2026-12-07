@@ -8,7 +8,7 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-aut
 import { getFirestore, doc, setDoc, collection, addDoc, deleteDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getDoc, getDocs } from "./rc.js?v=1";
 
-import { pickTip, tipText, tipById } from "./tips.js?v=6";
+import { pickTip, tipText, tipById } from "./tips.js?v=7";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -130,7 +130,7 @@ function owner(id) {
 // الجهاز المشترك (crm): uid واحد للكل فالملكية بالاسم؛ حساب الموظف الفردي بالـ uid
 const isMe = o => !!o && (MY.dev ? o.name === MY.name : o.uid === MY.uid);
 const mine = id => isMe(owner(id));
-const SNAP = ['id', 'name', 'phones', 'status', 'grp', 'items', 'due', 'late', 'visit', 'leak', 'monthly', 'deliv', 'area', 'msg', 'camp', 'last', 'v90', 'tk'];
+const SNAP = ['id', 'name', 'phones', 'status', 'grp', 'items', 'due', 'late', 'visit', 'leak', 'monthly', 'deliv', 'area', 'msg', 'camp', 'last', 'v90', 'tk', 'cond'];
 async function claim(id) {
   const c = cardFor(id), snap = {}; SNAP.forEach(k => { if (c[k] !== undefined) snap[k] = c[k]; });
   const rec = { uid: MY.uid, name: MY.name, at: today(), d: JSON.stringify(snap) };
@@ -141,20 +141,31 @@ async function unclaim(id) {
   if (!LOCAL) await deleteDoc(doc(DB, 'crm_claim', String(id)));
   delete CLAIM[id];
 }
-/* (27/11) كاش سجل التواصل للأدمن/المشاهد/الجهاز المشترك: بيقرا سجل كل الموظفين (مستند لكل تواصل، آلاف القرايات في الفتحة) — بيتحفظ 10 دقايق في الجهاز (sessionStorage)
-   وبيتحدّث محلياً مع كل تسجيل/مسح. تواصل زميل بيظهر خلال 10 دقايق أو مع الريفريش بعدها. (حصة Firebase المجانية) */
-const LOGC_KEY = 'crm_log_cache_v1', LOGC_MS = 600000;
-let logCacheAt = 0, LOG_ALL = false;   // LOG_ALL = السجل اللي في الذاكرة هو سجل الكل (مش سجل موظف واحد)
+/* (27/11 → 7/12) كاش سجل التواصل للأدمن/المشاهد/الجهاز المشترك: بيقرا سجل كل الموظفين (مستند لكل تواصل — 800+ مستند دلوقتي).
+   (7/12، حصة Firebase) كاش **تدريجي** في الجهاز (localStorage): أول فتحة في اليوم بتقرا السجل كله، والفتحات اللي بعدها بتقرا **الجديد بس**
+   (`at` بعد آخر واحد معانا − 10 دقايق تداخل، ونشيل المكرر بالـ id). التواصل اللي اتمسح من جهاز تاني بيختفي عندنا بكرة (القراية الكاملة اليومية).
+   وبيتحدّث محلياً مع كل تسجيل/مسح. */
+const LOGC_KEY = 'crm_log_cache_v2', LOGC_OVERLAP = 10 * 60e3;
+let LOG_ALL = false, LOGC = { fullDay: '' };   // LOG_ALL = السجل اللي في الذاكرة هو سجل الكل (مش سجل موظف واحد)
 const logUid = () => { try { const u = getAuth(getApp()).currentUser; return (u && u.uid) || ''; } catch (e) { return ''; } };
-const logCacheSave = () => { if (!LOG_ALL) return; try { sessionStorage.setItem(LOGC_KEY, JSON.stringify({ at: logCacheAt || Date.now(), days: LOG_DAYS, u: logUid(), rows: LOG })); } catch (e) { /* الكاش اختياري */ } };
+const lastAtOf = rows => rows.reduce((m, r) => (r.at && r.at > m ? r.at : m), '');
+const logCacheSave = () => { if (!LOG_ALL) return; try { localStorage.setItem(LOGC_KEY, JSON.stringify({ u: logUid(), days: LOG_DAYS, fullDay: LOGC.fullDay, lastAt: lastAtOf(LOG), rows: LOG })); } catch (e) { /* الكاش اختياري */ } };
 async function loadAllLog() {
-  try {
-    const c = JSON.parse(sessionStorage.getItem(LOGC_KEY) || 'null');
-    if (c && c.days === LOG_DAYS && c.u && c.u === logUid() && Date.now() - c.at < LOGC_MS && Array.isArray(c.rows)) { logCacheAt = c.at; LOG_ALL = true; return c.rows; }
-  } catch (e) {}
-  const rows = (await getDocs(query(collection(DB, 'crm_log'), where('day', '>=', addDays(today(), -LOG_DAYS))))).docs.map(d => ({ _id: d.id, ...d.data() }));
-  logCacheAt = Date.now(); LOG_ALL = true;
-  try { sessionStorage.setItem(LOGC_KEY, JSON.stringify({ at: logCacheAt, days: LOG_DAYS, u: logUid(), rows })); } catch (e) {}
+  const cut = addDays(today(), -LOG_DAYS), uid = logUid();
+  let c = null; try { c = JSON.parse(localStorage.getItem(LOGC_KEY) || 'null'); } catch (e) {}
+  const ok = !!(c && c.u && c.u === uid && c.days === LOG_DAYS && c.fullDay === today() && Array.isArray(c.rows) && c.lastAt);
+  let rows;
+  if (ok) {                                                    // تدريجي: الجديد بس
+    const since = new Date(new Date(c.lastAt).getTime() - LOGC_OVERLAP).toISOString();
+    const fresh = (await getDocs(query(collection(DB, 'crm_log'), where('at', '>', since)))).docs.map(d => ({ _id: d.id, ...d.data() }));
+    const byId = new Map(c.rows.map(r => [r._id, r])); fresh.forEach(r => byId.set(r._id, r));
+    rows = [...byId.values()].filter(r => r.day >= cut);
+    LOGC = { fullDay: c.fullDay };
+  } else {                                                     // أول فتحة النهارده: السجل كله
+    rows = (await getDocs(query(collection(DB, 'crm_log'), where('day', '>=', cut)))).docs.map(d => ({ _id: d.id, ...d.data() }));
+    LOGC = { fullDay: today() };
+  }
+  LOG_ALL = true; LOG = rows; logCacheSave();
   return rows;
 }
 async function saveLog(rec) {
@@ -307,7 +318,7 @@ const greetA = n => { const g = greet(n); return g === 'حضرتك' ? g : (/^(ا
 function tkFromCard(c) {
   // (18/11) من مجموعة الكارت ومن أسماء الأصناف نفسها (كروت «بعد عننا/كان بيشتري وبطّل» مجموعتها lapsed ومفيهاش diaper/milk)
   const g = c.grp || [], names = (c.items || []).map(i => String(i[0])), ks = names.map(kindOf);
-  return (g.includes('diaper') || ks.includes('d') ? 'd' : '') + (g.includes('milk') || ks.includes('m') ? 'm' : '') + (names.some(n => VIT_RX.test(n)) ? 'v' : '');
+  return (g.includes('diaper') || ks.includes('d') ? 'd' : '') + (g.includes('milk') || ks.includes('m') ? 'm' : '') + (names.some(n => VIT_RX.test(n)) ? 'v' : '') + (c.cond || '');   // (7/12) cond من السيرفر: s سكر · p ضغط · c كوليسترول
 }
 const tkOf = c => c.tk || tkFromCard(c);
 function tkOfCust(id) {
@@ -382,7 +393,7 @@ function hooks(b) {
 }
 // الكارت من قايمة النهارده، ولو العميل خرج منها: النسخة اللي اتحفظت لما الموظف حط اسمه
 const CUSTOM = {};                                        // كروت تبويبات الحملات (حفاضات ولبن / سوشيال) — مش في القوايم اليومية
-const cardFor = id => ((ST.tab === 'baby' || ST.tab === 'soc' || ST.tab === 'vit' || ST.tab === 'price') && CUSTOM[id]) || cardOf(id);
+const cardFor = id => (['baby', 'soc', 'vit', 'price', 'find', 'cust'].includes(ST.tab) && CUSTOM[id]) || cardOf(id);
 const cardOf = id => CARDS.find(c => c.id === id) || (CLAIM[id] && CLAIM[id].d ? JSON.parse(CLAIM[id].d) : null);
 function myCards() {
   return Object.keys(CLAIM).filter(id => mine(+id)).map(id => cardOf(+id)).filter(Boolean);
@@ -561,7 +572,7 @@ function tipsHtml() {
     if (r.tip) { const cat = r.tip.replace(/\d+$/, ''), t = byId[r.tip] || (byId[r.tip] = { n: 0, w: 0 }), c = byCat[cat] || (byCat[cat] = { n: 0, w: 0 }); t.n++; c.n++; if (won) { t.w++; c.w++; } }
   }
   if (!G.y.n && !G.n.n) return `<div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 6px">💡 أثر النصايح</h3><p class="sub">لسه مفيش بيانات: لما الموظفين ينسخوا نصيحة لعميل (حفاضات/لبن/فيتامينات) ويسجلوا النتيجة، هنقارن هنا.</p></div>`;
-  const pc = x => x.n ? Math.round(x.w / x.n * 100) + '٪' : '—', CAT = { diaper: 'حفاضات', baby: 'طفل', mom: 'أم', vit: 'فيتامينات' };
+  const pc = x => x.n ? Math.round(x.w / x.n * 100) + '٪' : '—', CAT = { diaper: 'حفاضات', baby: 'طفل', mom: 'أم', vit: 'فيتامينات', dm: 'سكر', bp: 'ضغط', chol: 'كوليسترول' };
   const top = Object.entries(byId).filter(([, v]) => v.n >= 3).sort((a, b) => b[1].w / b[1].n - a[1].w / a[1].n || b[1].n - a[1].n).slice(0, 12);
   return `<div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">💡 أثر النصايح — آخر 60 يوم</h3><div class="tw"><table>
     <tr><th>عملاء مؤهلين (حفاضات/لبن/فيتامينات)</th><th>اتكلمنا معاهم</th><th>اشتروا</th><th>نسبة الشراء</th></tr>
@@ -755,6 +766,26 @@ function custsFor(ids, from) {
   }
   return Object.values(per).sort((a, b) => b.last.localeCompare(a.last));
 }
+/* ---------- رسالة متابعة جنب نتايج البحث (7/12، طلبه — الصنف الناقص اللي رجع، أو متابعة عميل على صنف) ----------
+   «بحث بصنف» ← الصنف اللي بتدوّر عليه · «بحث بعميل» ← مربع «الصنف» (اختياري). نوعين: ✅ الصنف متوفر · 🔔 متابعة. من غير جرعات ولا خصومات.
+   نسخ الرسالة + أزرار النتيجة (بتتسجل في سجل التواصل بقايمة «بحث صنف/بحث عميل»). */
+const FU = { mode: 'ok' };
+function itemMsg(name, item, mode) {
+  const hi = `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة`, it = nm(item || '');
+  if (!it) return `${hi}، بنطمن على حضرتك. ولو احتجت أي حاجة نوصلهالك لحد باب بيتك، وأي استفسار إحنا موجودين 💚`;
+  return mode === 'fu'
+    ? `${hi}، بنطمن على حضرتك. آخر مرة كنت بتاخد (${it})، ولو قرّب يخلص أو محتاجه نوصله لحد باب بيتك. وأي استفسار إحنا موجودين 💚`
+    : `${hi}. الصنف اللي كنت بتاخده (${it}) متوفر عندنا دلوقتي. لو تحب نوصلهولك لحد باب بيتك قولنا، وأي حاجة تانية تحتاجها إحنا موجودين 💚`;
+}
+const modeChips = () => `<div class="ctl chips"><button class="chip ${FU.mode === 'ok' ? 'on' : ''}" data-fumode="ok">✅ الصنف متوفر</button><button class="chip ${FU.mode === 'fu' ? 'on' : ''}" data-fumode="fu">🔔 متابعة</button></div>`;
+function fuBox(id, name, item, status) {
+  const msg = itemMsg(name, item, FU.mode), edit = ROLE === 'admin' || ROLE === 'emp';
+  CUSTOM[id] = { id, name, status, monthly: 0, msg };
+  return `<details class="msg"><summary>الرسالة</summary><pre>${esc(msg)}</pre></details>
+    <div class="act"><button class="ghost" data-fucopy="${id}">📋 نسخ الرسالة</button>${edit ? RES.map(([k, t, cl]) => `<button class="r-${cl}" data-res="${k}" data-id="${id}">${t}</button>`).join('') : ''}</div>${lastBox(id)}`;
+}
+// النسخ هنا بينسخ النص اللي ظاهر بالظبط (مش msgOf — دي بتضيف نصيحة/سطر سوشيال وبتعيد صياغة رسالة القوايم)
+const wireFu = b => b.querySelectorAll('[data-fucopy]').forEach(x => x.onclick = () => copy(CUSTOM[+x.dataset.fucopy].msg));
 function findView() {
   const body = $('#cbody', ROOT);
   if (!H) {
@@ -773,6 +804,7 @@ function findView() {
     const allPh = rows.map(r => ((H.cust[r.c] || [])[1] || [])[0]).filter(Boolean);
     res = `<div class="hc" style="margin-top:10px"><h3 style="margin:0 0 6px">${title}</h3>
       <p class="why">${N(rows.length)} عميل اشتروه${HS.months ? ` في آخر ${HS.months} شهور` : ' من أول 2024'} — الأحدث الأول.</p>
+      ${modeChips()}
       <div class="ctl chips">${[[0, 'الكل'], [3, 'آخر 3 شهور'], [6, 'آخر 6 شهور'], [12, 'آخر سنة']].map(([m, t]) =>
         `<button class="chip ${HS.months === m ? 'on' : ''}" data-m="${m}">${t}</button>`).join('')}
         ${allPh.length ? `<button class="chip" id="hcopy">📋 نسخ كل الأرقام (${allPh.length})</button>` : ''}</div>
@@ -781,7 +813,7 @@ function findView() {
         return `<div class="hr"><div class="hn prof" data-prof="${r.c}">${esc(nm(name))}${dl ? ' <span class="bd dl">توصيل</span>' : ''}${hasDisc(name) ? ' <span class="bd" style="background:#C2417A">خصم</span>' : ''}</div>
           ${HS.sel === '*' ? `<div class="hs">${esc([...r.items].slice(0, 3).join(' · '))}</div>` : ''}
           <div class="ph">${(ph || []).map(phBtn).join('') || '<span class="hs">مفيش رقم</span>'}</div>
-          <div class="hs">اشترى ${times(r.n)} · آخر مرة ${D(r.last)} · آخر زيارة للصيدلية ${D(vis)}</div></div>`;
+          <div class="hs">اشترى ${times(r.n)} · آخر مرة ${D(r.last)} · آخر زيارة للصيدلية ${D(vis)}</div>${fuBox(r.c, name, HS.sel === '*' ? [...r.items].slice(0, 2).join(' + ') : H.items[HS.sel], 'بحث صنف')}</div>`;
       }).join('')}
       </div>${rows.length > HS.shown ? `<button class="ghost more" id="hmore">عرض المزيد (${rows.length - HS.shown})</button>` : ''}</div>`;
   }
@@ -796,6 +828,8 @@ function findView() {
   $('#hq', body).oninput = e => { HS.q = e.target.value; HS.sel = null; HS.shown = 60; const p = e.target.selectionStart; findView(); const j = $('#hq', ROOT); j.focus(); j.setSelectionRange(p, p); };
   body.querySelectorAll('[data-sel]').forEach(x => x.onclick = () => { HS.sel = x.dataset.sel === '*' ? '*' : +x.dataset.sel; HS.shown = 60; findView(); });
   body.querySelectorAll('[data-m]').forEach(x => x.onclick = () => { HS.months = +x.dataset.m; findView(); });
+  body.querySelectorAll('[data-fumode]').forEach(x => x.onclick = () => { FU.mode = x.dataset.fumode; findView(); });
+  hooks(body); wireFu(body);
   if ($('#hback', body)) $('#hback', body).onclick = () => { HS.sel = null; findView(); };
   body.querySelectorAll('[data-prof]').forEach(x => x.onclick = () => openProfile(+x.dataset.prof));
   if ($('#hmore', body)) $('#hmore', body).onclick = () => { HS.shown += 60; findView(); };
@@ -1025,7 +1059,7 @@ async function requestRefresh() {
 const wireRefresh = () => { const b = $('#crefresh', ROOT); if (b) b.onclick = requestRefresh; };
 /* ---------- 🔍 بحث بعميل (7/12، طلبه): اسم أو تليفون في كل العملاء المسجلين — مش بس القايمة المفتوحة ----------
    من نفس بيانات «بحث بصنف» (crm_hist.cust: الاسم + التليفونات + آخر زيارة + العنوان للسوشيال). دوسة على الاسم = ملف العميل كامل (openProfile). */
-const CS = { q: '', shown: 30 };
+const CS = { q: '', shown: 30, item: '' };
 const normAr = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ـ/g, '')
   .replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();   // الهمزات والتشكيل بيتشالوا في NFD
 let CIDX = null;
@@ -1056,18 +1090,23 @@ function custView() {
   const lbl = s => { const l = LISTS.find(x => x[0] === s); return l ? l[1] : ''; };
   $('#cbody', ROOT).innerHTML = `<p class="why">اكتب جزء من اسم العميل أو تليفونه (حرفين أو أكتر) — بيدوّر في كل العملاء المسجلين. دوس على الاسم يفتح ملفه كامل (مشترياته والتواصل معاه).</p>
     <div class="ctl"><input type="search" id="csq" placeholder="اسم العميل أو التليفون — مثلاً: محمد علي، أو 0128…" value="${esc(CS.q)}" autocomplete="off"></div>
+    <div class="ctl"><input type="search" id="csitem" placeholder="الصنف (اختياري) — لو عايز الرسالة تذكره، مثلاً: JANUVIA" value="${esc(CS.item)}" autocomplete="off"></div>${modeChips()}
     ${rows === null ? '<div class="banner">اكتب حرفين أو أكتر للبحث.</div>' : `<p class="why"><b>${N(rows.length)}</b> نتيجة${rows.length > CS.shown ? ` — بعرض أول ${CS.shown}` : ''}.</p>
     <div class="hl">${rows.slice(0, CS.shown).map(r => {
       const L = logsOf(r.c)[0], st = lbl(inList[r.c]), where = [r.area, r.street].filter(Boolean).join(' — ');
       return `<div class="hr"><div class="hn prof" data-prof="${r.c}">${esc(r.name)}${r.deliv ? ' <span class="bd dl">توصيل</span>' : ''}${SOC_RX.test(r.name) ? ' <span class="bd" style="background:#C2417A">سوشيال</span>' : ''}${hasDisc(r.name) ? ' <span class="bd" style="background:#C2417A">خصم</span>' : ''}</div>
         <div class="ph">${r.ph.length ? r.ph.map(phBtn).join('') : '<span class="hs">مفيش رقم</span>'}</div>
         ${where ? `<div class="hs">📍 ${esc(where)}</div>` : ''}
-        <div class="hs">${r.last ? `🛒 آخر زيارة ${D(r.last)} (من ${days(ago(r.last))})` : 'مفيش زيارات متسجلة'}${st ? ` · في قايمة ${st}` : ''}${L ? ` · 📞 آخر تواصل: ${esc(L.result)} يوم ${D(L.day)}${L.byName ? ' (' + esc(L.byName) + ')' : ''}` : ''}</div></div>`;
+        <div class="hs">${r.last ? `🛒 آخر زيارة ${D(r.last)} (من ${days(ago(r.last))})` : 'مفيش زيارات متسجلة'}${st ? ` · في قايمة ${st}` : ''}${L ? ` · 📞 آخر تواصل: ${esc(L.result)} يوم ${D(L.day)}${L.byName ? ' (' + esc(L.byName) + ')' : ''}` : ''}</div>${fuBox(r.c, r.name, CS.item.trim(), 'بحث عميل')}</div>`;
     }).join('') || '<div class="banner">مفيش عميل بالاسم أو الرقم ده.</div>'}</div>
     ${rows.length > CS.shown ? `<button class="ghost more" id="csmore">عرض المزيد (${rows.length - CS.shown})</button>` : ''}`}`;
   const body = $('#cbody', ROOT), inp = $('#csq', body);
   inp.oninput = e => { CS.q = e.target.value; CS.shown = 30; const p = e.target.selectionStart; custView(); const i = $('#csq', ROOT); i.focus(); i.setSelectionRange(p, p); };
-  if (!CS.q) inp.focus();
+  if (!CS.q && !CS.item) inp.focus();
+  const itIn = $('#csitem', body);
+  itIn.oninput = e => { CS.item = e.target.value; const p = e.target.selectionStart; custView(); const i = $('#csitem', ROOT); i.focus(); i.setSelectionRange(p, p); };
+  body.querySelectorAll('[data-fumode]').forEach(x => x.onclick = () => { FU.mode = x.dataset.fumode; custView(); });
+  hooks(body); wireFu(body);
   if ($('#csmore', body)) $('#csmore', body).onclick = () => { CS.shown += 30; custView(); };
   body.querySelectorAll('[data-prof]').forEach(x => x.onclick = () => openProfile(+x.dataset.prof));
   if (!matchMedia('(pointer:coarse)').matches) body.querySelectorAll('.ph a').forEach(x => x.onclick = e => { e.preventDefault(); copy(x.href.replace('tel:', ''), 'الرقم اتنسخ ✓'); });
