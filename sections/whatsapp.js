@@ -214,6 +214,7 @@ function shell() {
     <div class="wtabs">
       <button data-t="list">📋 قايمة النهارده</button>
       <button data-t="inbox">💬 صندوق الردود<span id="waInboxN"></span></button>
+      <button data-t="arrived">📦 وصل لهم</button>
       <button data-t="search">🔎 بحث بالاسم أو الرقم</button>
       <button data-t="events">📥 الردود واللي اتبعت</button>
     </div>
@@ -285,6 +286,7 @@ async function render(quiet) {                    // quiet = إعادة رسم �
     if (ST.tab === 'list') await renderList(body);
     else if (ST.tab === 'inbox') await renderInbox(body);
     else if (ST.tab === 'search') await renderSearch(body);
+    else if (ST.tab === 'arrived') await renderArrived(body);
     else await renderEvents(body);
   } catch (e) { body.innerHTML = `<div class="banner bad">مقدرتش أحمّل: ${esc(e.code || e.message)}</div>`; }
   if (quiet) window.scrollTo(0, y);
@@ -423,6 +425,66 @@ async function sendMany(list) {
   alert(`اتبعت ${ok} من ${list.length}. النتيجة جنب كل اسم.`);
   ST.sentAt = null;                                                   // اتبعت دلوقتي ← اسأل الـ Worker من جديد
   stats(); render(true);
+}
+
+/* ---------- (7/12، طلبه) «📦 وصل لهم» — صنف طلبه عميل في شيت الطلبات ووصل في فاتورة شرا ----------
+   السيرفر بيكتب crm/wa_arrived {rows:[{id, ph, cust, name, item, sure, arrived, sup, stock, ask, asked, emp, note}]} (آخر 7 أيام) مع تنبيه جروب الفرع.
+   د. يحيى بيدوس «ابعت» يدوي ← تمبلت item_arrived_v1 (Utility، من غير اسم دوا — الصنف بيظهر هنا بس) ← الـ Worker بيحجز لحد النهارده + يومين.
+   «تم/مش محتاج» بيتسجل في crm/wa_arr_done {id: [وقت, 'sent'|'skip']}. مفيش أي إرسال أوتوماتيك. */
+const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+export function holdDate(now = new Date(), days = 2) {            // نفس حساب الـ Worker (توقيت القاهرة)
+  const [y, m, d] = cairoDay(now).split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d + days));
+  return `${AR_DAYS[t.getUTCDay()]} ${t.getUTCDate()}/${t.getUTCMonth() + 1}`;
+}
+const arrivedText = name => `أهلاً ${name} 👋 الصنف اللي طلبته من صيدلية د/أنس نحيلة وصل، وهنحجزه لحضرتك لحد ${holdDate()}. تقدر تعدّي علينا أو نوصله لحد باب بيتك. للتواصل 01288827555.\n— صيدلية د/أنس نحيلة · فاتحين 24 ساعة`;
+let ARR = null, ARR_DONE = null;
+async function loadArrived() {
+  if (LOCAL) { ARR = LOCAL.arrived || { rows: [] }; ARR_DONE = ARR_DONE || LOCAL.arrDone || {}; return; }
+  const d = await getDoc(doc(DB, 'crm', 'wa_arrived')); ARR = d.exists() ? JSON.parse(d.data().d) : { rows: [] };
+  if (!ARR_DONE) { const x = await getDoc(doc(DB, 'crm', 'wa_arr_done')); ARR_DONE = x.exists() ? JSON.parse(x.data().d) : {}; }
+}
+async function saveArrDone() {
+  const cut = Date.now() - 14 * 86400e3; for (const k of Object.keys(ARR_DONE)) if (ARR_DONE[k][0] < cut) delete ARR_DONE[k];
+  if (!LOCAL) await setDoc(doc(DB, 'crm', 'wa_arr_done'), { d: JSON.stringify(ARR_DONE) });
+}
+const ARR_ERR = { optout: 'داس «وقف التذكير» قبل كده', 'already sent today': 'اتبعتله النهارده خلاص', 'bad input': 'الرقم مش مظبوط', 'quality YELLOW': 'وقفت: جودة الرقم صفرا', 'quality RED': 'وقفت: جودة الرقم حمرا' };
+
+async function renderArrived(body) {
+  ARR = null; await loadArrived();
+  const rows = ARR.rows || [], pend = rows.filter(r => !ARR_DONE[r.id]), done = rows.filter(r => ARR_DONE[r.id]);
+  const card = (r, fin) => {
+    const d = ARR_DONE[r.id], phOk = /^01[0125]\d{8}$/.test(r.ph || '');
+    const rec = r.stock > 0 ? `${r.stock} علبة دلوقتي` : '⚠️ الرصيد صفر دلوقتي';
+    return `<div class="wrow" data-arr="${esc(r.id)}"><div class="wmain">
+      <div class="wname">${esc(r.cust || 'عميل')} ${r.sure ? '' : '<span class="tag late">❓ اتأكد إنه نفس الصنف</span>'}${fin ? `<span class="tag">${d[1] === 'sent' ? '✅ اتبعتله' : '⏭ تخطّيته'} ${esc(dm(new Date(d[0]).toISOString().slice(0, 16).replace('T', ' ')))}</span>` : ''}</div>
+      <div class="wsub"><b>${esc(r.item)}</b> — وصل ${esc(dm(r.arrived))}${r.sup ? ' من ' + esc(r.sup) : ''} · ${rec}
+        <br>طلبه «${esc(r.ask)}» يوم ${esc(dm(r.asked))} · ${esc(r.emp)}${r.note ? ' · ' + esc(r.note) : ''}
+        <br>📱 ${phOk ? esc(r.ph) : '<span class="tag late">مفيش رقم — كلّموه يدوي</span>'} · في الرسالة: <b>${esc(r.name)}</b></div>
+      ${fin ? '' : `<div class="wact"><details class="wtpl"><summary>👁 شوف الرسالة اللي هتتبعت</summary><pre>${esc(arrivedText(r.name))}</pre></details>
+        <button type="button" class="wbtn" data-asend="${esc(r.id)}" ${phOk ? '' : 'disabled'}>📤 ابعت «الصنف وصل»</button>
+        <button type="button" class="wbtn" data-askip="${esc(r.id)}">⏭ كلّمته بنفسي / مش محتاج</button></div>`}
+      ${ST.res['a' + r.id] ? `<div class="res">${esc(ST.res['a' + r.id])}</div>` : ''}</div></div>`;
+  };
+  body.innerHTML = `<p class="sub">أصناف وصلت لطلبات عملاء آخر 7 أيام (بتتحدّث مع تنبيه جروب الفرع كل نص ساعة). «ابعت» = رسالة معاملاتية قصيرة من الرقم الرسمي (≈ نص جنيه لو ميتا قبلتها Utility) من غير اسم الدوا — <b>${pend.length}</b> مستني.</p>
+    ${pend.map(r => card(r, false)).join('') || '<p class="sub">مفيش أصناف جديدة وصلت لطلبات عملاء.</p>'}
+    ${done.length ? `<details style="margin-top:10px"><summary class="sub">✔ اتعالجوا (${done.length})</summary>${done.map(r => card(r, true)).join('')}</details>` : ''}`;
+  body.querySelectorAll('button[data-askip]').forEach(b => b.onclick = async () => {
+    ARR_DONE[b.dataset.askip] = [Date.now(), 'skip']; b.disabled = true;
+    try { await saveArrDone(); } catch (e) { delete ARR_DONE[b.dataset.askip]; alert('مقدرتش أحفظ: ' + (e.code || e.message)); }
+    render(true); });
+  body.querySelectorAll('button[data-asend]').forEach(b => b.onclick = async () => {
+    const r = rows.find(x => x.id === b.dataset.asend); if (!r || ST.busy) return;
+    if (!ls.get(KEY_LS)) { alert('حط مفتاح الإرسال الأول (في تبويب القايمة).'); return; }
+    if (ST.neg === undefined) ST.neg = await negReactNumbers();
+    const neg = ST.neg && ST.neg.has(waNum(r.ph)) ? '\n\n🔴 العميل ده عمل تفاعل سلبي على رسالة قبل كده.' : '';
+    if (!confirm(`هبعت «الصنف وصل» لـ ${r.cust} (${r.ph}):\n\n${arrivedText(r.name)}\n\n(الصنف «${r.item}» مش مكتوب في الرسالة)${neg}\n\nمتأكد؟`)) return;
+    ST.busy = true; b.disabled = true; b.textContent = '⏳…';
+    try {
+      const j = await api('/send', { method: 'POST', body: JSON.stringify({ to: waNum(r.ph), name: r.name, code: '0', kind: 'arrived' }) });
+      if (j.ok) { ARR_DONE[r.id] = [Date.now(), 'sent']; ST.res['a' + r.id] = ''; try { await saveArrDone(); } catch (e) { alert('اتبعتت بس مقدرتش أسجّلها: ' + (e.code || e.message)); } }
+      else ST.res['a' + r.id] = '⚠️ ' + (ARR_ERR[j.error] || j.error);
+    } catch (e) { ST.res['a' + r.id] = '⚠️ ' + e.message; }
+    ST.busy = false; stats(); render(true); });
 }
 
 async function renderSearch(body) {
