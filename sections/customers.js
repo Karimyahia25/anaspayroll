@@ -173,7 +173,7 @@ const logsOf = id => LOG.filter(x => x.cust === id).sort((a, b) => String(b.at).
 function boughtAfter(rec) {
   const v = VIS[String(rec.cust)] || [], end = addDays(rec.day, WINDOW);
   const hit = v.filter(([d]) => d >= rec.day && d <= end);
-  return hit.length ? { day: hit[0][0], amt: hit.reduce((a, x) => a + x[1], 0) } : null;
+  return hit.length ? { day: hit[0][0], amt: hit.reduce((a, x) => a + x[1], 0), sameOnly: hit.every(x => x[0] === rec.day) } : null;   // sameOnly: كل المشتريات في يوم المكالمة نفسه (الفاتورة من غير ساعة)
 }
 /* (18/11، طلبه) «فكّرني»: لو آخر تواصل فيه remind (تاريخ) العميل بيختفي لحد التاريخ ده وبعدين بيرجع أول القايمة بعلامة ⏰ */
 const TIPSENT = {};      // (18/11) آخر نصيحة اتنسخت لكل عميل في الجلسة دي — بتتسجل مع نتيجة التواصل علشان نقيس أثرها
@@ -459,29 +459,42 @@ function results(days, src = LOG) {
   for (const r of recs.filter(x => x.result === 'تم' || x.result === 'بعتنا واتس').sort((a, b) => a.day.localeCompare(b.day))) {
     if (seen.has(r.cust)) continue; const w = boughtAfter(r); if (w) { won.push({ ...r, w }); seen.add(r.cust); }
   }
-  return { recs, won, rev: won.reduce((a, x) => a + x.w.amt, 0) };
+  return { recs, won, rev: won.reduce((a, x) => a + x.w.amt, 0), same: won.filter(x => x.w.sameOnly).length };
 }
 /* ---------- تقرير الأثر الأسبوعي (18/11، طلبه) — للمدير وصاحب الصيدلية: كلمنا كام، اشتروا كام، وكام جنيه رجع بسبب المتابعة ---------- */
 const OK_RES = ['تم', 'بعتنا واتس'];
+// أول تواصل لكل عميل في المجموعة ← هل اشترى بعده؟ وهل كل مشترياته كانت نفس يوم المكالمة؟ (7/12)
+function firstWins(recs) {
+  const seen = new Map();
+  for (const r of [...recs].sort((a, b) => a.day.localeCompare(b.day))) if (!seen.has(r.cust)) seen.set(r.cust, r);
+  let won = 0, same = 0, rev = 0;
+  for (const r of seen.values()) { const b = boughtAfter(r); if (b) { won++; rev += b.amt; if (b.sameOnly) same++; } }
+  return { n: seen.size, won, same, rev };
+}
 function weeklyHtml() {
-  const rows = [];
+  const rows = [], pc = (a, b) => b ? Math.round(a / b * 100) + '٪' : '—';
   for (let w = 0; w < Math.floor(LOG_DAYS / 7); w++) {   // السجل المحمّل LOG_DAYS يوم بس — أكتر من كده كان بيطلع أصفار غلط
     const to = addDays(today(), -7 * w), from = addDays(to, -6);
     const recs = LOG.filter(x => x.day >= from && x.day <= to), talked = recs.filter(x => OK_RES.includes(x.result));
-    const wonBy = {}, seen = new Set();
-    for (const r of [...talked].sort((a, b) => a.day.localeCompare(b.day))) { if (seen.has(r.cust)) continue; const b = boughtAfter(r); if (b) { wonBy[r.cust] = b.amt; seen.add(r.cust); } }
-    const tc = new Set(talked.map(x => x.cust)).size, won = Object.keys(wonBy).length;
-    rows.push({ from, to, all: new Set(recs.map(x => x.cust)).size, tc, won, rev: Object.values(wonBy).reduce((a, x) => a + x, 0), open: to > addDays(today(), -WINDOW) });
+    const tset = new Set(talked.map(x => x.cust));
+    const A = firstWins(recs), T = firstWins(talked), NA = firstWins(recs.filter(x => !tset.has(x.cust)));
+    rows.push({ from, to, A, T, NA, open: to > addDays(today(), -WINDOW) });
   }
   const byList = {}, from30 = addDays(today(), -30);
-  for (const r of LOG.filter(x => x.day >= from30 && OK_RES.includes(x.result))) { const k = r.list || '—', p = byList[k] || (byList[k] = { n: new Set(), w: new Set() }); p.n.add(r.cust); if (boughtAfter(r)) p.w.add(r.cust); }
-  const pc = (a, b) => b ? Math.round(a / b * 100) + '٪' : '—';
+  for (const r of LOG.filter(x => x.day >= from30)) {
+    const k = r.list || '—', p = byList[k] || (byList[k] = { n: new Set(), w: new Set(), a: new Set(), aw: new Set() }), ok = OK_RES.includes(r.result), won = !!boughtAfter(r);
+    p.a.add(r.cust); if (won) p.aw.add(r.cust);
+    if (ok) { p.n.add(r.cust); if (won) p.w.add(r.cust); }
+  }
+  for (const k of Object.keys(byList)) if (!byList[k].n.size && !byList[k].a.size) delete byList[k];
   return `<div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">📊 الأثر الأسبوعي — كل أسبوع 7 أيام</h3><div class="tw"><table>
-    <tr><th>الأسبوع</th><th>عملاء اتسجل تواصل</th><th>اتكلمنا / بعتنا واتس</th><th>اشتروا بعدها</th><th>نسبة الشراء</th><th>مبيعاتهم</th></tr>
-    ${rows.map(r => `<tr${r.open ? ' style="opacity:.7"' : ''}><td>${D(r.from)} – ${D(r.to)}${r.open ? ' ⏳' : ''}</td><td>${N(r.all)}</td><td>${N(r.tc)}</td><td><b>${N(r.won)}</b></td><td>${pc(r.won, r.tc)}</td><td>${M(r.rev)}</td></tr>`).join('')}</table></div>
-    <p class="why" style="margin:8px 0 0">«اشتروا بعدها» = فاتورة للعميل من يوم التواصل لحد ${WINDOW} يوم بعده (من السيستم). الأسابيع اللي عليها ⏳ لسه بتكمّل (ممكن عملاء تانيين يشتروا). «مبيعاتهم» = كل اللي اشتروه في الفترة دي.</p>
-    ${Object.keys(byList).length ? `<div class="tw" style="margin-top:8px"><table><tr><th>حسب القايمة — آخر 30 يوم</th><th>اتكلمنا معاهم</th><th>اشتروا</th><th>نسبة الشراء</th></tr>
-      ${Object.entries(byList).map(([k, p]) => `<tr><td>${esc(k)}</td><td>${p.n.size}</td><td>${p.w.size}</td><td>${pc(p.w.size, p.n.size)}</td></tr>`).join('')}</table></div>` : ''}</div>`;
+    <tr><th>الأسبوع</th><th>اتكلمنا / بعتنا واتس</th><th>اشتروا بعدها</th><th>نسبة الشراء</th><th>منهم نفس اليوم بس</th><th>اشتروا من كل اللي اتواصلنا معاهم</th><th>مردوش بس — اشتروا</th><th>مبيعاتهم</th></tr>
+    ${rows.map(r => `<tr${r.open ? ' style="opacity:.7"' : ''}><td>${D(r.from)} – ${D(r.to)}${r.open ? ' ⏳' : ''}</td><td>${N(r.T.n)}</td><td><b>${N(r.T.won)}</b></td><td>${pc(r.T.won, r.T.n)}</td><td>${r.T.same ? N(r.T.same) : '—'}</td><td>${N(r.A.won)} من ${N(r.A.n)} · ${pc(r.A.won, r.A.n)}</td><td>${r.NA.n ? N(r.NA.won) + ' من ' + N(r.NA.n) : '—'}</td><td>${M(r.T.rev)}</td></tr>`).join('')}</table></div>
+    <p class="why" style="margin:8px 0 0">«اشتروا بعدها» = فاتورة للعميل من يوم التواصل لحد ${WINDOW} يوم بعده (من السيستم) — للي اتكلمنا أو بعتنا لهم واتس. الأسابيع اللي عليها ⏳ لسه بتكمّل (ممكن عملاء تانيين يشتروا). «مبيعاتهم» = كل اللي اشتروه في الفترة دي.<br>
+      <b>«منهم نفس اليوم بس»</b> = عملاء كل مشترياتهم كانت في يوم المكالمة نفسه — الفاتورة بتتسجل بالتاريخ من غير ساعة، فمش عارفين اشتروا قبل المكالمة ولا بعدها (داخلين في «اشتروا بعدها»، بس خدهم بحذر).
+      <b>«اشتروا من كل اللي اتواصلنا معاهم»</b> = أي نتيجة (حتى «مردش» و«مش مهتم»). <b>«مردوش بس»</b> = عملاء مردوش ولا مرة في الأسبوع ده، واشتروا خلال ${WINDOW} يوم.</p>
+    ${Object.keys(byList).length ? `<div class="tw" style="margin-top:8px"><table><tr><th>حسب القايمة — آخر 30 يوم</th><th>اتكلمنا معاهم</th><th>اشتروا</th><th>نسبة الشراء</th><th>كل المتواصل معاهم</th><th>اشتروا منهم</th><th>النسبة</th></tr>
+      ${Object.entries(byList).map(([k, p]) => `<tr><td>${esc(k)}</td><td>${p.n.size}</td><td>${p.w.size}</td><td>${pc(p.w.size, p.n.size)}</td><td>${p.a.size}</td><td>${p.aw.size}</td><td>${pc(p.aw.size, p.a.size)}</td></tr>`).join('')}</table></div>` : ''}</div>`;
 }
 /* ---------- أثر النصايح (18/11، طلبه) — بنصيحة ولا من غير؟ وأنهي نصايح أحسن؟ (مدير + صاحب الصيدلية) ---------- */
 function tipsHtml() {
@@ -507,10 +520,10 @@ function resView() {
     const R = results(d), by = k => R.recs.filter(x => x.result === k).length;
     return `<div class="card" style="margin-bottom:12px"><h3 style="margin:0 0 8px">آخر ${d} يوم</h3>
       <div class="ck"><div><div class="l">تواصل</div><div class="v">${N(R.recs.length)}</div><div class="l">اتكلمنا ${by('تم')} · واتس ${by('بعتنا واتس')} · مردش ${by('مردش')} · مش مهتم ${by('مش مهتم')}</div></div>
-        <div style="border-color:#1B7F3B"><div class="l">اشتروا بعد التواصل</div><div class="v">${N(R.won.length)}</div><div class="l">من ${by('تم') + by('بعتنا واتس')} اتكلمنا/بعتنا لهم</div></div>
+        <div style="border-color:#1B7F3B"><div class="l">اشتروا بعد التواصل</div><div class="v">${N(R.won.length)}</div><div class="l">من ${by('تم') + by('بعتنا واتس')} اتكلمنا/بعتنا لهم${R.same ? ` · منهم ${R.same} نفس يوم المكالمة بس` : ''}</div></div>
         <div style="border-color:#1B7F3B"><div class="l">مبيعاتهم بعد التواصل</div><div class="v">${M(R.rev)}</div><div class="l">خلال ${WINDOW} يوم من المكالمة</div></div></div>
       ${R.won.length ? `<div class="tw"><table><tr><th>العميل</th><th>اتكلمنا</th><th>اشترى</th><th>بكام</th><th>القايمة</th></tr>
-        ${R.won.map(x => `<tr><td>${esc(x.name)}</td><td>${D(x.day)}</td><td>${D(x.w.day)}</td><td>${M(x.w.amt)}</td><td>${esc(x.list)}</td></tr>`).join('')}</table></div>` : ''}</div>`;
+        ${R.won.map(x => `<tr><td>${esc(x.name)}</td><td>${D(x.day)}</td><td>${D(x.w.day)}${x.w.sameOnly ? ' (نفس اليوم)' : ''}</td><td>${M(x.w.amt)}</td><td>${esc(x.list)}</td></tr>`).join('')}</table></div>` : ''}</div>`;
   }).join('');
   // (12/11، طلبه) تقرير كل موظف: كلّم كام عميل النهارده / 7 / 30 يوم (عملاء مختلفين) + اشتروا بعدها
   const R30 = results(30), people = {};
