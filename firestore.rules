@@ -55,8 +55,9 @@ service cloud.firestore {
     // ===== متابعة العملاء (21/10) =====
     // القوايم (فيها أسماء وتليفونات العملاء): السيرفر بيكتبها كل يوم، الأدمن وصاحب الصيدلية بيقروها
     // (23/10) الموظفين كمان بيقروا القوايم — كل موظف بيختار العملاء اللي هيتابعهم بنفسه
+    // (10/12) isFeeder يقرا كمان: السيرفر محتاج يقرا مفتاح «إرسال أوتوماتيك» (wa_arr_cfg) وعلامات «تم» (wa_arr_done) وسجل مجموعة المقارنة (wa_hold)
     match /crm/{doc} {
-      allow read:  if isAdmin() || isViewer() || isStaff() || isCrmDev();
+      allow read:  if isAdmin() || isViewer() || isStaff() || isCrmDev() || isFeeder();
       allow write: if isAdmin() || isFeeder();
     }
     // بحث بصنف: كل مشتريات العملاء المسجلين (مين اشترى إيه) — السيرفر بيكتبها كل يوم
@@ -85,6 +86,34 @@ service cloud.firestore {
                     || (isCrmDev() && request.resource.data.uid == request.auth.uid
                     && (resource.data.name == request.resource.data.name || resource.data.ts < request.time - duration.value(14, 'd')));
       allow delete: if isAdmin() || isCrmDev() || (request.auth != null && resource.data.uid == request.auth.uid);
+    }
+
+    // (8/12، طلبه) ملاحظات العميل: ملاحظة واحدة مشتركة لكل عميل (crm_notes/{كود العميل}). مفيش مسح — المسح = حفظ نص فاضي
+    // (علشان كاش «الجديد بس» في الموقع يشوفه). الكتابة باسم صاحبها (uid)، والحقول محددة وطول النص ≤ 500.
+    match /crm_notes/{id} {
+      allow read:   if isAdmin() || isViewer() || isStaff() || isCrmDev();
+      allow create, update: if (isAdmin() || isStaff() || isCrmDev())
+                    && request.resource.data.keys().hasOnly(['text', 'byName', 'uid', 'at', 'day'])
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.text is string && request.resource.data.text.size() <= 500
+                    && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
+                    && request.resource.data.at is string && request.resource.data.day is string;
+      allow delete: if isAdmin();
+    }
+    // (8/12، طلبه) «🔔 ابلغني لما يوصل»: الموظف بيسجّل صنف عميل مستنيه (crm_wait) والسيرفر (feeder) بيقراها كأنها صف في شيت طلبات العملاء
+    // ← تنبيه جروب الفرع/المتأخر/الطلبية/واتساب «الصنف وصل». الموظف بيكتب باسمه ومبيعدّلش ولا يمسح (الأدمن بس).
+    match /crm_wait/{id} {
+      allow read:   if isFeeder() || isAdmin() || isStaff() || isCrmDev();
+      allow create: if (isAdmin() || isStaff() || isCrmDev())
+                    && request.resource.data.keys().hasOnly(['item', 'qty', 'cust', 'custId', 'phone', 'emp', 'uid', 'at', 'st'])
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.item is string && request.resource.data.item.size() >= 3 && request.resource.data.item.size() <= 120
+                    && request.resource.data.qty is string && request.resource.data.qty.size() <= 3
+                    && request.resource.data.cust is string && request.resource.data.cust.size() <= 80
+                    && request.resource.data.phone is string && request.resource.data.phone.size() <= 15
+                    && request.resource.data.custId is string && request.resource.data.emp is string && request.resource.data.at is string
+                    && request.resource.data.st == '';
+      allow update, delete: if isAdmin();
     }
 
     // (17/11، طلبه) زرار «تحديث» في متابعة العملاء: الموظف/الأدمن بيكتب crm_sys/refresh_req {id, by} والسيرفر (feeder)
@@ -270,8 +299,9 @@ service cloud.firestore {
     // ===== (4/12) لوحة التحكم: تشغيل/إيقاف الخواص =====
     // panel/config = {features: {اسم: true/false}, at, by}. أي حد داخل يقرا (علشان التبويبات المقفولة تختفي عنده) — الأدمن بس يكتب.
     // (4/12 — المرحلة 2) panel/delivery = إعدادات الدليفري (المناطق، العمولة، الوقت، أسماء الموظفين، الصفارة) — الشاشة والمندوب والسيرفر بيقروها
+    // (10/12 — المرحلة 5) panel/server = إعدادات السيرفر والبوت (targets الأهداف، sched المواعيد، order قواعد الطلبية) — الأدمن وصاحب الصيدلية والسيرفر بس يقروها
     match /panel/{pid} {
-      allow read:  if request.auth != null;
+      allow read:  if request.auth != null && (pid != 'server' || isFeeder() || isAdmin() || isViewer());
       allow write: if isAdmin() && request.resource.data.at == request.time
                     && ((pid == 'config'
                          && request.resource.data.keys().hasOnly(['features', 'at', 'by'])
@@ -302,7 +332,12 @@ service cloud.firestore {
                          && request.resource.data.posFrom is string && request.resource.data.posFrom.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
                          && request.resource.data.socialMark is string && request.resource.data.socialMark.size() >= 1 && request.resource.data.socialMark.size() <= 20
                          && request.resource.data.weekly is list && request.resource.data.weekly.size() <= 50
-                         && request.resource.data.fakeCust is list && request.resource.data.fakeCust.size() <= 50));
+                         && request.resource.data.fakeCust is list && request.resource.data.fakeCust.size() <= 50)
+                     || (pid == 'server'
+                         && request.resource.data.keys().hasOnly(['targets', 'sched', 'order', 'at', 'by'])
+                         && request.resource.data.get('targets', {}) is map && request.resource.data.get('targets', {}).size() <= 60
+                         && request.resource.data.get('sched', {}) is map && request.resource.data.get('sched', {}).size() <= 30
+                         && request.resource.data.get('order', {}) is map && request.resource.data.get('order', {}).size() <= 30));
     }
     // سجل التغييرات: بيتكتب بس (مفيش تعديل ولا مسح) — الأدمن وصاحب الصيدلية يقروه
     match /panel_log/{id} {

@@ -1,6 +1,7 @@
 /* لوحة التحكم (4/12)
    المرحلة 1 — الخواص: panel/config = {features: {مفتاح: true/false}, at, by}. مفتاح مش موجود = شغّال. الإيقاف = إخفاء التبويب (البيانات باقية).
    المرحلة 2 — الدليفري: panel/delivery (المناطق والعمولة ووعد الوقت والتنبيه وبداية اليوم وأسماء الموظفين والصفارة) — شوف sections/dcfg.js.
+   المرحلة 5 — السيرفر والبوت: panel/server = {targets: {'2026-12': {cash, social}}} — السيرفر بيقراه كل 10 دقايق (srvcfg.py).
    كل حفظ بيتسجل في panel_log {sec, before, after, by, at} — بيتكتب بس، ومنه زرار «رجّع». */
 import { getApp, getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -38,7 +39,7 @@ const CSS = `
 .pnl .err{color:var(--red);font-weight:600}
 @media (prefers-reduced-motion:reduce){.pnl .sw span,.pnl .sw span:after{transition:none}}`;
 
-let ROOT, ROLE, DEF, H = {}, CUR = {}, DCUR = null, DRAW = null, LOG = [], SEC = 'feat', STAFF = null, CCUR = null, PCUR = null;
+let ROOT, ROLE, DEF, H = {}, CUR = {}, DCUR = null, DRAW = null, LOG = [], SEC = 'feat', STAFF = null, CCUR = null, PCUR = null, VCUR = null, VERR = '';
 const db = () => getFirestore(getApp());
 const who = () => { const u = getAuth(getApp()).currentUser; return u ? String(u.email || '').split('@')[0] : '?'; };
 const isOn = (f, k) => f[k] !== false;
@@ -91,7 +92,16 @@ function payDiff(b, a) {
   if (b.posFrom !== a.posFrom) out.push(`كروت الآجل من ${a.posFrom}`);
   return out.join(' · ') || 'من غير تغيير';
 }
-const diffText = x => x.sec === 'delivery' ? '🛵 ' + delDiff(x.before, x.after) : x.sec === 'staff' ? '👥 ' + staffDiff(x.before, x.after)
+const money = n => Math.round(+n || 0).toLocaleString('en-US');
+const MN = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const mName = k => `${MN[+k.slice(5) - 1]} ${k.slice(0, 4)}`;
+function srvDiff(b, a) {
+  b = (b && b.targets) || {}; a = (a && a.targets) || {};
+  const tx = t => `${money(t.cash)} نقدي + ${money(t.social)} سوشيال`;
+  return [...new Set([...Object.keys(b), ...Object.keys(a)])].sort().map(k => !a[k] ? `هدف ${mName(k)} اتشال` : !b[k] ? `هدف ${mName(k)}: ${tx(a[k])}`
+    : +b[k].cash !== +a[k].cash || +b[k].social !== +a[k].social ? `هدف ${mName(k)}: ${tx(b[k])} ← ${tx(a[k])}` : '').filter(Boolean).join(' · ') || 'من غير تغيير';
+}
+const diffText = x => x.sec === 'server' ? '🤖 ' + srvDiff(x.before, x.after) : x.sec === 'delivery' ? '🛵 ' + delDiff(x.before, x.after) : x.sec === 'staff' ? '👥 ' + staffDiff(x.before, x.after)
   : x.sec === 'cash' ? '💰 ' + cashDiff(x.before, x.after) : x.sec === 'pay' ? '💵 ' + payDiff(x.before, x.after) : featDiff(x.before, x.after);
 
 async function load() {
@@ -99,6 +109,8 @@ async function load() {
   try { const s = await getDoc(doc(db(), 'panel', 'delivery')); DCUR = s.exists() ? s.data() : null; } catch (e) { DCUR = null; }
   try { const s = await getDoc(doc(db(), 'panel', 'cash')); CCUR = s.exists() ? s.data() : null; } catch (e) { CCUR = null; }
   try { const s = await getDoc(doc(db(), 'panel', 'pay')); PCUR = s.exists() ? s.data() : null; } catch (e) { PCUR = null; }
+  VERR = '';
+  try { const s = await getDoc(doc(db(), 'panel', 'server')); VCUR = s.exists() ? s.data() : null; } catch (e) { VCUR = null; VERR = e.code || e.message; }
   try { LOG = (await getDocs(query(collection(db(), 'panel_log'), orderBy('at', 'desc'), limit(20)))).docs.map(d => d.data()); }
   catch (e) { LOG = []; }
 }
@@ -106,7 +118,7 @@ async function load() {
 function render() {
   ROOT.innerHTML = `<div class="card pnl"><h2 style="margin:0">⚙ لوحة التحكم</h2>
     <p class="sub" style="margin:4px 0 10px">${adm() ? 'أي تغيير هنا بيتسجل في السجل تحت، وتقدر ترجّعه بدوسة.' : 'اطلاع بس — مدير الفرع هو اللي بيغيّر.'}</p>
-    <div class="secs"><button class="${SEC === 'feat' ? '' : 'ghost'}" data-sec="feat">🧩 الخواص</button><button class="${SEC === 'delivery' ? '' : 'ghost'}" data-sec="delivery">🛵 الدليفري</button><button class="${SEC === 'staff' ? '' : 'ghost'}" data-sec="staff">👥 الموظفين</button><button class="${SEC === 'cash' ? '' : 'ghost'}" data-sec="cash">💰 الخزنة</button><button class="${SEC === 'pay' ? '' : 'ghost'}" data-sec="pay">💵 المرتبات</button></div>
+    <div class="secs"><button class="${SEC === 'feat' ? '' : 'ghost'}" data-sec="feat">🧩 الخواص</button><button class="${SEC === 'delivery' ? '' : 'ghost'}" data-sec="delivery">🛵 الدليفري</button><button class="${SEC === 'staff' ? '' : 'ghost'}" data-sec="staff">👥 الموظفين</button><button class="${SEC === 'cash' ? '' : 'ghost'}" data-sec="cash">💰 الخزنة</button><button class="${SEC === 'pay' ? '' : 'ghost'}" data-sec="pay">💵 المرتبات</button><button class="${SEC === 'server' ? '' : 'ghost'}" data-sec="server">🤖 السيرفر والبوت</button></div>
     <div id="pnlBody"></div></div>
   <div class="card pnl"><h2 style="margin:0 0 6px">🕘 السجل</h2>
     ${LOG.length ? `<div class="log">${LOG.map((x, i) => `<div class="it"><div><b>${esc(diffText(x))}</b><br>
@@ -122,9 +134,10 @@ function render() {
     else if (x.sec === 'staff') await undoStaff(x);
     else if (x.sec === 'cash') await saveCash(x.before || window.CASH_DEF, 'رجوع');
     else if (x.sec === 'pay') await savePay(x.before || window.PAY_DEF, 'رجوع');
+    else if (x.sec === 'server') await saveSrv((x.before && x.before.targets) || SRV_DEF.targets, 'رجوع');
     else await saveFeat(x.before || {}, 'رجوع');
   });
-  if (SEC === 'delivery') renderDel(); else if (SEC === 'staff') renderStaff(); else if (SEC === 'cash') renderCash(); else if (SEC === 'pay') renderPay(); else renderFeat();
+  if (SEC === 'delivery') renderDel(); else if (SEC === 'staff') renderStaff(); else if (SEC === 'cash') renderCash(); else if (SEC === 'pay') renderPay(); else if (SEC === 'server') renderSrv(); else renderFeat();
 }
 
 /* ---------- الخواص ---------- */
@@ -400,12 +413,63 @@ async function savePay(v, note) {
   window.applyPay && window.applyPay(clean);
 }
 
-async function persist(fn) {
+/* ---------- السيرفر والبوت (المرحلة 5) ---------- panel/server — الخطوة 1: أهداف الشهور */
+const SRV_DEF = { targets: { '2026-12': { cash: 1650000, social: 400000 } } };   // نفس المكتوب في daily_sales.MONTH_TARGETS
+const tgtNow = () => JSON.parse(JSON.stringify({ ...SRV_DEF.targets, ...((VCUR && VCUR.targets) || {}) }));
+const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const nextMonth = k => { const y = +k.slice(0, 4), m = +k.slice(5); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
+const roundTo = (x, u) => { const q = x / u, f = Math.floor(q), r = q - f; return (r > .5 || (r === .5 && f % 2) ? f + 1 : f) * u; };   // نفس تقريب بايثون
+function dayTarget(k, t) {   // نفس حساب السيرفر: daily_sales.targets_for
+  const n = new Date(+k.slice(0, 4), +k.slice(5), 0).getDate(), day = roundTo((t.cash + t.social) / n, 100), soc = roundTo(t.social / n, 10);
+  return { day, cash: day - soc, soc };
+}
+function renderSrv(draft) {
+  const B = ROOT.querySelector('#pnlBody'), T = draft || tgtNow(), now = thisMonth(), ro = adm() && !VERR;
+  // الشهر الحالي من غير هدف = بياخد آخر هدف قبله (زي السيرفر)، فبنعرضه كسطر علشان يتعدل
+  const prev = Object.keys(T).filter(k => k <= now).sort().pop();
+  if (!T[now]) T[now] = prev ? { ...T[prev] } : { cash: 0, social: 0 };
+  const ks = Object.keys(T).sort(), open = ks.filter(k => k >= now), old = ks.filter(k => k < now);
+  const line = (k, t) => { const d = dayTarget(k, t); return t.cash + t.social > 0 ? `الشهر ${money(t.cash + t.social)} ج = <b>${money(d.day)} في اليوم</b> (نقدي ${money(d.cash)} + سوشيال ${money(d.soc)})` : 'اكتب الهدف'; };
+  B.innerHTML = `<p class="sub" style="margin:0">هدف المبيعات اللي التقارير والبوت بيقارنوا بيه. الشهر اللي مالوش هدف بياخد آخر هدف قبله.</p>
+    ${VERR ? `<p class="err">⚠ مقدرتش أقرا الإعدادات المحفوظة (${esc(VERR)}) — الأرقام دي الأساسية، والحفظ مقفول لحد ما تفتح الشاشة تاني.</p>` : ''}
+    ${open.map(k => `<div data-m="${k}"><div class="grp" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${mName(k)}${k === now ? ' (الشهر ده)' : ''}</span>
+      ${ro && k > now ? `<button class="sm ghost" data-del="${k}">شيل</button>` : ''}</div>
+      <div class="num">
+        <div><label for="tc${k}">نقدي: المحل والتوصيل (ج في الشهر)</label><input id="tc${k}" type="number" inputmode="numeric" min="0" step="1000" data-t="cash" value="${T[k].cash}" ${ro ? '' : 'disabled'}></div>
+        <div><label for="ts${k}">سوشيال (ج في الشهر)</label><input id="ts${k}" type="number" inputmode="numeric" min="0" step="1000" data-t="social" value="${T[k].social}" ${ro ? '' : 'disabled'}></div>
+      </div><p class="sub" data-sum style="margin:6px 0 0">${line(k, T[k])}</p></div>`).join('')}
+    ${old.length ? `<div class="grp">شهور فاتت</div>${old.slice(-6).reverse().map(k => `<p class="sub" style="margin:2px 0">${mName(k)}: ${line(k, T[k])}</p>`).join('')}` : ''}
+    ${ro ? `<div class="bar"><button id="vSave">حفظ الأهداف</button><button class="ghost" id="vAdd">+ ${mName(nextMonth(open[open.length - 1]))}</button><span class="sub" id="pnlMsg"></span></div>
+    <p class="sub" style="font-size:12.5px">السيرفر بياخد الجديد خلال 10 دقايق. تعديل هدف الشهر ده بيغيّر المقارنة في التقارير اللي تطلع بعد كده بس.</p>` : ''}`;
+  if (!ro) return;
+  const read = () => { const o = {}; old.forEach(k => { o[k] = T[k]; }); B.querySelectorAll('[data-m]').forEach(r => { const g = f => { const v = r.querySelector(`[data-t="${f}"]`).value.trim(); return v === '' ? NaN : +v; };
+    o[r.dataset.m] = { cash: g('cash'), social: g('social') }; }); return o; };
+  B.querySelectorAll('[data-t]').forEach(i => i.oninput = () => { const r = i.closest('[data-m]'), t = read()[r.dataset.m]; r.querySelector('[data-sum]').innerHTML = line(r.dataset.m, t); });
+  B.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const o = read(); delete o[b.dataset.del]; renderSrv(o); });
+  B.querySelector('#vAdd').onclick = () => { const o = read(), last = open[open.length - 1]; o[nextMonth(last)] = { ...o[last] }; renderSrv(o); };
+  B.querySelector('#vSave').onclick = async () => {
+    const o = read(), bad = Object.keys(o).sort().find(k => { const { cash: c, social: s } = o[k]; return !(Number.isInteger(c) && Number.isInteger(s) && c >= 0 && s >= 0 && c + s > 0 && c <= 1e8 && s <= 1e8); });
+    if (bad) { B.querySelector('#pnlMsg').innerHTML = `<span class="err">⚠ راجع أرقام ${mName(bad)}: أرقام صحيحة من غير كسور، والإجمالي أكبر من صفر</span>`; return; }
+    const was = tgtNow(), diff = srvDiff({ targets: was }, { targets: o });
+    const far = Object.keys(o).find(k => { const w = was[k] || was[Object.keys(was).filter(x => x < k).sort().pop()]; if (!w || k < now) return false; const r = (o[k].cash + o[k].social) / (w.cash + w.social); return r > 2 || r < .5; });
+    if (far && !confirm(`هدف ${mName(far)} بقى ${money(o[far].cash + o[far].social)} ج في الشهر — فرق كبير عن اللي قبله. متأكد؟\n${diff}`)) return;
+    await saveSrv(o, '');
+  };
+}
+async function saveSrv(targets, note) {
+  const before = { targets: tgtNow() };
+  await persist(async () => {   // mergeFields: بيبدّل الأهداف كلها ويسيب باقي إعدادات السيرفر زي ما هي
+    await setDoc(doc(db(), 'panel', 'server'), { targets, at: serverTimestamp(), by: who() }, { mergeFields: ['targets', 'at', 'by'] });
+    await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'server', before, after: { targets }, note });
+  }, '✔ اتحفظ — السيرفر هياخده خلال 10 دقايق');
+}
+
+async function persist(fn, okMsg) {
   const msg = () => ROOT.querySelector('#pnlMsg');
   if (msg()) msg().textContent = 'بحفظ…';
   try {
     await fn(); await load(); render();
-    if (msg()) msg().textContent = '✔ اتحفظ — بيتطبّق عند كل جهاز أول ما يفتح الشاشة تاني';
+    if (msg()) msg().textContent = okMsg || '✔ اتحفظ — بيتطبّق عند كل جهاز أول ما يفتح الشاشة تاني';
   } catch (e) {
     if (msg()) msg().innerHTML = `<span class="err">⚠ مااتحفظش: ${esc(e.code === 'permission-denied' ? 'قواعد Firebase الجديدة لسه متنشرتش' : (e.code || e.message))}</span>`;
   }
