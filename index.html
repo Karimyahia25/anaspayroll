@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-11-C</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-11-D</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -903,7 +903,7 @@ onAuthStateChanged(auth, async user => {
     try { if ((await getDoc(doc(db, 'buyers', user.uid))).exists()) { ROLE = 'retired'; } } catch(e){}
   }
   if (ROLE === 'emp'){
-    try { if ((await getDoc(doc(db, 'crmdevs', user.uid))).exists()) ROLE = 'retired'; } catch(e){}
+    try { if ((await getDoc(doc(db, 'crmdevs', user.uid))).exists()) { ROLE = 'retired'; window.__crmDev = true; } } catch(e){}
   }
   if (ROLE === 'emp'){
     try { if ((await getDoc(doc(db, 'deliverydevs', user.uid))).exists()) ROLE = 'retired'; } catch(e){}
@@ -919,6 +919,7 @@ onAuthStateChanged(auth, async user => {
   if (ROLE === 'admin' || ROLE === 'viewer') { $('adm').classList.remove('hide'); renderAdmin(); applyFeatures(); }
   else if (ROLE === 'cashier') { $('emp').classList.remove('hide'); await renderStation(); applyFeatures(); }
   // (12/11، طلبه) حسابات buyer و crm و delivery اتلغت — الكاشير فيه التبويبات الأربعة (التقفيل · الدليفري · الطلبية · متابعة العملاء)
+  else if (ROLE === 'retired' && window.__crmDev) { location.replace('wa/index.html'); }   // (11/12) crm بيشتغل في تطبيق ردود واتساب؛ الـ signOut هنا كان بيطلّع التطبيق ده بره (نفس الجلسة بين التابات)
   else if (ROLE === 'retired') { try { sessionStorage.setItem('loginMsg', 'الحساب ده اتلغى. ادخل بحساب الكاشير (cashier) — فيه التقفيل والدليفري والطلبية ومتابعة العملاء.'); } catch(e){} signOut(auth); }
   else if (ROLE === 'driver') { renderDriverApp(DRV_ACCT); }
   else { $('emp').classList.remove('hide'); await renderEmp(); applyFeatures(); }
