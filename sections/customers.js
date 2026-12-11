@@ -302,7 +302,11 @@ function friendlyMsg(c) {
   return `${head}${baby ? ' وعلى البيبي' : ''} 💚\nلاحظنا إن ${what} ${verb} — ${avail}${sizes}، ونوصّل${plural ? 'هم' : 'ه'} لحد باب بيتك لو تحب.`;
 }
 const baseMsg = c => c.camp ? String(c.msg || '') : friendlyMsg(c);
-const msgOf = c => socFix(c, withTip(c, baseMsg(c)));
+/* (11/12، طلبه) لينك الموقع في آخر كل رسالة متابعة: «لمتابعة أقوى العروض والخصومات». بيتضاف مرة واحدة بس (لو الرسالة فيها اللينك أصلاً مبيتكررش).
+   رسايل واتساب المعتمدة من ميتا (whatsapp.js) مش بتتغير من هنا — قوالب. */
+const SITE_LINE = '🌐 لمتابعة أقوى العروض والخصومات: www.anasnehila.com';
+const addSite = m => /anasnehila\.com/.test(m) ? m : `${m}\n\n${SITE_LINE}`;
+const msgOf = c => socFix(c, addSite(withTip(c, baseMsg(c))));
 function refreshMsg(id, el) {                              // بعد تغيير النصيحة: نحدّث نص الرسالة في الكارت ونفتحه
   const card = el.closest('.cc'), c = cardFor(id), d = card && card.querySelector('details.msg'); if (!d) return;
   d.querySelector('pre').textContent = msgOf(c); d.open = true;
@@ -859,7 +863,8 @@ function wireWait(b) {
    «بحث بصنف» ← الصنف اللي بتدوّر عليه · «بحث بعميل» ← مربع «الصنف» (اختياري). نوعين: ✅ الصنف متوفر · 🔔 متابعة. من غير جرعات ولا خصومات.
    نسخ الرسالة + أزرار النتيجة (بتتسجل في سجل التواصل بقايمة «بحث صنف/بحث عميل»). */
 const FU = { mode: 'ok' };
-function itemMsg(name, item, mode) {
+const itemMsg = (name, item, mode) => addSite(itemMsg0(name, item, mode));
+function itemMsg0(name, item, mode) {
   const hi = `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة`, it = nm(item || '');
   if (!it) return `${hi}، بنطمن على حضرتك. ولو احتجت أي حاجة نوصلهالك لحد باب بيتك، وأي استفسار إحنا موجودين 💚`;
   return mode === 'fu'
@@ -1043,7 +1048,7 @@ function socView() {
       <label class="chip">من <input type="date" id="sfrom" value="${SO.from}" style="width:auto;min-height:0"></label>
       <button class="chip" id="sall">كل الوقت</button></div>
     <div id="clist">${rows.slice(0, SO.shown).map(r => {
-      const msg = `أهلاً ${greetA(r.name)} 🌿 معاك صيدلية أنس نحيلة.\n${SOC_LINE}\nبنطمن على حضرتك، وحابين نفكرك إننا موجودين 24 ساعة والتوصيل لحد البيت.\nوعندنا كمان خصومات على مستحضرات التجميل.\nلو محتاج حاجة قولنا، وعروضنا على www.anasnehila.com 💚`;
+      const msg = `أهلاً ${greetA(r.name)} 🌿 معاك صيدلية أنس نحيلة.\n${SOC_LINE}\nبنطمن على حضرتك، وحابين نفكرك إننا موجودين 24 ساعة والتوصيل لحد البيت.\nوعندنا كمان خصومات على مستحضرات التجميل.\nلو محتاج حاجة قولنا 💚`;
       return campCard(r, 'soc', ['soc'], msg);
     }).join('') || '<div class="banner">مفيش عملاء بالفلاتر دي.</div>'}</div>
     ${rows.length > SO.shown ? `<button class="ghost more" id="smore">عرض المزيد (${rows.length - SO.shown})</button>` : ''}`;
