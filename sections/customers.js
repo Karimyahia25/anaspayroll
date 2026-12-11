@@ -264,7 +264,9 @@ function filtered() {
 /* (18/11، طلبه) رسالة التذكير: مختصرة وودودة، والنصيحة جواها (هادية ووديّة) — وزرار «🔄 غيّر النصيحة» و«🚫 من غير نصيحة» جنب نسخ الرسالة.
    رسايل القوايم الأساسية بتتبني هنا (مش من السيرفر)، ورسايل تبويبات الحملات (حفاضات/فيتامينات/سوشيال) بتتبني في تبويباتها. */
 const TIPSHIFT = {}, NOTIP = {};
-const tipFor = c => { const k = tkOf(c); return !k || NOTIP[c.id] ? null : pickTip(c.id, k, TIPSHIFT[c.id] || 0); };
+/* (11/12، قراره) ⏸️ النصايح موقوفة مؤقتاً لحد ما يراجع كل النصايح (مزمن / أطفال / فيتامينات). لإرجاعها: TIPS_ON = true (الأزرار والرسالة بيرجعوا لوحدهم). */
+const TIPS_ON = false;
+const tipFor = c => { if (!TIPS_ON) return null; const k = tkOf(c); return !k || NOTIP[c.id] ? null : pickTip(c.id, k, TIPSHIFT[c.id] || 0); };
 const withTip = (c, base) => { const x = tipFor(c); return x ? `${base}\n\n💡 حبينا نشاركك معلومة بسيطة تفيد حضرتك:\n${x.t}\n${x.q}` : base; };
 const itemsPhrase = c => {
   const L = (c.items || []).slice(0, 3).map(i => nm(String(i[0]).replace(/\s*\(آخر مرة:.*?\)/, ''))).filter(Boolean);
@@ -356,7 +358,7 @@ function card(c) {
     <div class="ph">${c.phones.length ? c.phones.map(phBtn).join('') : '<span class="meta">مفيش رقم متسجل</span>'}</div>
     <details class="msg"><summary>الرسالة</summary><pre>${esc(msgOf(c))}</pre></details>
     <div class="act"><button class="ghost" data-copy="${c.id}">📋 نسخ الرسالة</button>${noteBtn(c.id)}
-      ${tkOf(c) ? `<button class="ghost" data-newtip="${c.id}">🔄 غيّر النصيحة</button><button class="ghost" data-notip="${c.id}">${NOTIP[c.id] ? '💡 بنصيحة' : '🚫 من غير نصيحة'}</button>` : ''}
+      ${TIPS_ON && tkOf(c) ? `<button class="ghost" data-newtip="${c.id}">🔄 غيّر النصيحة</button><button class="ghost" data-notip="${c.id}">${NOTIP[c.id] ? '💡 بنصيحة' : '🚫 من غير نصيحة'}</button>` : ''}
       ${ROLE === 'emp' && !ow ? `<button data-claim="${c.id}">✋ أنا هتابعه</button>` : ''}
       ${edit && (ROLE !== 'emp' || me) ? RES.map(([k, t, cl]) => `<button class="r-${cl}" data-res="${k}" data-id="${c.id}">${t}</button>`).join('') : ''}</div>
     ${ow ? `<div class="asg">👤 ${me ? 'معاك' : `مع <b>${esc(ow.name)}</b>`} من ${ow.at === today() ? 'النهارده' : D(ow.at)}
