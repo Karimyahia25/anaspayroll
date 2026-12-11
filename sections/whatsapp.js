@@ -830,7 +830,7 @@ async function renderInbox(body) {
 
 /* ---------- الدخول ---------- */
 export async function mountWhatsApp(root, opts = {}) {
-  ROOT = root; root.id = 'waRoot'; DB = getFirestore(getApp()); LOCAL = null; if (opts.keyLs) KEY_LS = opts.keyLs; MODE = opts.mode || 'admin';
+  ROOT = root; root.id = 'waRoot'; DB = getFirestore(opts.appName ? getApp(opts.appName) : getApp()); LOCAL = null; if (opts.keyLs) KEY_LS = opts.keyLs; MODE = opts.mode || 'admin';
   if (opts.startTab) ST.tab = opts.startTab; css(); shell(); stats(); render(); inboxBadge();
   window.addEventListener('wa-inbox-new', () => { ST.evCache = null; inboxBadge(); if (ST.tab === 'inbox') render(true); });   // (30/11) وصل رد جديد وانت فاتح الموقع
 }

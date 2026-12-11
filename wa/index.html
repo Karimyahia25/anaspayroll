@@ -69,7 +69,8 @@ let KEY_LS = "wa_admin_key", STAFF = false;
 const $ = id => document.getElementById(id);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ls = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } } };
-const app = initializeApp(CFG), auth = getAuth(app), db = getFirestore(app);
+// (11/12) تطبيق منفصل باسم 'wa': جلسة الدخول بتتخزن لوحدها — قبل كده كانت نفس جلسة موقع المرتبات (نفس المتصفح)، فأي دخول/خروج هناك (أدمن، قفل بعد 15 دقيقة) كان بيطلّع حساب crm هنا
+const app = initializeApp(CFG, 'wa'), auth = getAuth(app), db = getFirestore(app);
 const show = id => ['boot', 'login', 'app'].forEach(x => $(x).classList.toggle('hide', x !== id));
 
 $('lb').onclick = async () => {
@@ -153,8 +154,8 @@ onAuthStateChanged(auth, async user => {
   }
   show('app');
   try {
-    const m = await import('../sections/whatsapp.js?v=18');
-    await m.mountWhatsApp($('waRoot'), STAFF ? { startTab: 'inbox', mode: 'staff', keyLs: 'wa_staff_key' } : { startTab: 'inbox' });
+    const m = await import('../sections/whatsapp.js?v=19');
+    await m.mountWhatsApp($('waRoot'), STAFF ? { startTab: 'inbox', mode: 'staff', keyLs: 'wa_staff_key', appName: 'wa' } : { startTab: 'inbox', appName: 'wa' });
   } catch (e) { $('waRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل الشاشة: ${esc(e.code || e.message)}</div>`; }
   pushUi().catch(() => { });
 });
