@@ -1,7 +1,7 @@
 /* لوحة التحكم (4/12)
    المرحلة 1 — الخواص: panel/config = {features: {مفتاح: true/false}, at, by}. مفتاح مش موجود = شغّال. الإيقاف = إخفاء التبويب (البيانات باقية).
    المرحلة 2 — الدليفري: panel/delivery (المناطق والعمولة ووعد الوقت والتنبيه وبداية اليوم وأسماء الموظفين والصفارة) — شوف sections/dcfg.js.
-   المرحلة 5 — السيرفر والبوت: panel/server = {targets: {'2026-12': {cash, social}}} — السيرفر بيقراه كل 10 دقايق (srvcfg.py).
+   المرحلة 5 — السيرفر والبوت: panel/server = {targets: {'2026-12': {cash, social}}, sched: {مفتاح: قيمة}} — السيرفر بيقراه كل 10 دقايق (srvcfg.py).
    كل حفظ بيتسجل في panel_log {sec, before, after, by, at} — بيتكتب بس، ومنه زرار «رجّع». */
 import { getApp, getApps, initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -37,6 +37,11 @@ const CSS = `
 .pnl .num{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:8px 0}
 .pnl .num label{font-size:13px;color:var(--muted);display:block;margin-bottom:3px}
 .pnl .err{color:var(--red);font-weight:600}
+.pnl .hrs{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.pnl .hrs label{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:56px;min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:10px;font-size:13.5px;cursor:pointer;background:#fff}
+.pnl .hrs label.on{background:var(--green);color:#fff;border-color:var(--green)}
+.pnl .hrs input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.pnl .sch select{min-height:42px;width:100%}
 @media (prefers-reduced-motion:reduce){.pnl .sw span,.pnl .sw span:after{transition:none}}`;
 
 let ROOT, ROLE, DEF, H = {}, CUR = {}, DCUR = null, DRAW = null, LOG = [], SEC = 'feat', STAFF = null, CCUR = null, PCUR = null, VCUR = null, VERR = '';
@@ -95,12 +100,6 @@ function payDiff(b, a) {
 const money = n => Math.round(+n || 0).toLocaleString('en-US');
 const MN = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const mName = k => `${MN[+k.slice(5) - 1]} ${k.slice(0, 4)}`;
-function srvDiff(b, a) {
-  b = (b && b.targets) || {}; a = (a && a.targets) || {};
-  const tx = t => `${money(t.cash)} نقدي + ${money(t.social)} سوشيال`;
-  return [...new Set([...Object.keys(b), ...Object.keys(a)])].sort().map(k => !a[k] ? `هدف ${mName(k)} اتشال` : !b[k] ? `هدف ${mName(k)}: ${tx(a[k])}`
-    : +b[k].cash !== +a[k].cash || +b[k].social !== +a[k].social ? `هدف ${mName(k)}: ${tx(b[k])} ← ${tx(a[k])}` : '').filter(Boolean).join(' · ') || 'من غير تغيير';
-}
 const diffText = x => x.sec === 'server' ? '🤖 ' + srvDiff(x.before, x.after) : x.sec === 'delivery' ? '🛵 ' + delDiff(x.before, x.after) : x.sec === 'staff' ? '👥 ' + staffDiff(x.before, x.after)
   : x.sec === 'cash' ? '💰 ' + cashDiff(x.before, x.after) : x.sec === 'pay' ? '💵 ' + payDiff(x.before, x.after) : featDiff(x.before, x.after);
 
@@ -134,6 +133,7 @@ function render() {
     else if (x.sec === 'staff') await undoStaff(x);
     else if (x.sec === 'cash') await saveCash(x.before || window.CASH_DEF, 'رجوع');
     else if (x.sec === 'pay') await savePay(x.before || window.PAY_DEF, 'رجوع');
+    else if (x.sec === 'server' && x.after && x.after.sched) await saveSched((x.before && x.before.sched) || SCH_DEF, 'رجوع');
     else if (x.sec === 'server') await saveSrv((x.before && x.before.targets) || SRV_DEF.targets, 'رجوع');
     else await saveFeat(x.before || {}, 'رجوع');
   });
@@ -413,7 +413,7 @@ async function savePay(v, note) {
   window.applyPay && window.applyPay(clean);
 }
 
-/* ---------- السيرفر والبوت (المرحلة 5) ---------- panel/server — الخطوة 1: أهداف الشهور */
+/* ---------- السيرفر والبوت (المرحلة 5) ---------- panel/server: الخطوة 1 أهداف الشهور (targets) · الخطوة 2 المواعيد وتشغيل/إيقاف الرسايل (sched) */
 const SRV_DEF = { targets: { '2026-12': { cash: 1650000, social: 400000 } } };   // نفس المكتوب في daily_sales.MONTH_TARGETS
 const tgtNow = () => JSON.parse(JSON.stringify({ ...SRV_DEF.targets, ...((VCUR && VCUR.targets) || {}) }));
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -423,14 +423,19 @@ function dayTarget(k, t) {   // نفس حساب السيرفر: daily_sales.targ
   const n = new Date(+k.slice(0, 4), +k.slice(5), 0).getDate(), day = roundTo((t.cash + t.social) / n, 100), soc = roundTo(t.social / n, 10);
   return { day, cash: day - soc, soc };
 }
-function renderSrv(draft) {
-  const B = ROOT.querySelector('#pnlBody'), T = draft || tgtNow(), now = thisMonth(), ro = adm() && !VERR;
+function renderSrv() {
+  const B = ROOT.querySelector('#pnlBody');
+  B.innerHTML = '<div id="tgtBox"></div><div id="schBox"></div>';
+  renderTgt(); renderSched();
+}
+function renderTgt(draft) {
+  const B = ROOT.querySelector('#tgtBox'), T = draft || tgtNow(), now = thisMonth(), ro = adm() && !VERR;
   // الشهر الحالي من غير هدف = بياخد آخر هدف قبله (زي السيرفر)، فبنعرضه كسطر علشان يتعدل
   const prev = Object.keys(T).filter(k => k <= now).sort().pop();
   if (!T[now]) T[now] = prev ? { ...T[prev] } : { cash: 0, social: 0 };
   const ks = Object.keys(T).sort(), open = ks.filter(k => k >= now), old = ks.filter(k => k < now);
   const line = (k, t) => { const d = dayTarget(k, t); return t.cash + t.social > 0 ? `الشهر ${money(t.cash + t.social)} ج = <b>${money(d.day)} في اليوم</b> (نقدي ${money(d.cash)} + سوشيال ${money(d.soc)})` : 'اكتب الهدف'; };
-  B.innerHTML = `<p class="sub" style="margin:0">هدف المبيعات اللي التقارير والبوت بيقارنوا بيه. الشهر اللي مالوش هدف بياخد آخر هدف قبله.</p>
+  B.innerHTML = `<div class="grp" style="margin-top:0">🎯 الأهداف</div><p class="sub" style="margin:0">هدف المبيعات اللي التقارير والبوت بيقارنوا بيه. الشهر اللي مالوش هدف بياخد آخر هدف قبله.</p>
     ${VERR ? `<p class="err">⚠ مقدرتش أقرا الإعدادات المحفوظة (${esc(VERR)}) — الأرقام دي الأساسية، والحفظ مقفول لحد ما تفتح الشاشة تاني.</p>` : ''}
     ${open.map(k => `<div data-m="${k}"><div class="grp" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>${mName(k)}${k === now ? ' (الشهر ده)' : ''}</span>
       ${ro && k > now ? `<button class="sm ghost" data-del="${k}">شيل</button>` : ''}</div>
@@ -445,8 +450,8 @@ function renderSrv(draft) {
   const read = () => { const o = {}; old.forEach(k => { o[k] = T[k]; }); B.querySelectorAll('[data-m]').forEach(r => { const g = f => { const v = r.querySelector(`[data-t="${f}"]`).value.trim(); return v === '' ? NaN : +v; };
     o[r.dataset.m] = { cash: g('cash'), social: g('social') }; }); return o; };
   B.querySelectorAll('[data-t]').forEach(i => i.oninput = () => { const r = i.closest('[data-m]'), t = read()[r.dataset.m]; r.querySelector('[data-sum]').innerHTML = line(r.dataset.m, t); });
-  B.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const o = read(); delete o[b.dataset.del]; renderSrv(o); });
-  B.querySelector('#vAdd').onclick = () => { const o = read(), last = open[open.length - 1]; o[nextMonth(last)] = { ...o[last] }; renderSrv(o); };
+  B.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const o = read(); delete o[b.dataset.del]; renderTgt(o); });
+  B.querySelector('#vAdd').onclick = () => { const o = read(), last = open[open.length - 1]; o[nextMonth(last)] = { ...o[last] }; renderTgt(o); };
   B.querySelector('#vSave').onclick = async () => {
     const o = read(), bad = Object.keys(o).sort().find(k => { const { cash: c, social: s } = o[k]; return !(Number.isInteger(c) && Number.isInteger(s) && c >= 0 && s >= 0 && c + s > 0 && c <= 1e8 && s <= 1e8); });
     if (bad) { B.querySelector('#pnlMsg').innerHTML = `<span class="err">⚠ راجع أرقام ${mName(bad)}: أرقام صحيحة من غير كسور، والإجمالي أكبر من صفر</span>`; return; }
@@ -464,8 +469,114 @@ async function saveSrv(targets, note) {
   }, '✔ اتحفظ — السيرفر هياخده خلال 10 دقايق');
 }
 
-async function persist(fn, okMsg) {
-  const msg = () => ROOT.querySelector('#pnlMsg');
+/* ---- الخطوة 2: المواعيد وتشغيل/إيقاف الرسايل — sched = {مفتاح: قيمة}، بنخزّن اللي اختلف عن الافتراضي بس (نفس القيم في srvcfg.SCHED_DEF و watch.DEFAULTS) ---- */
+const SCH_DEF = {
+  order_on: true, order_hours: [11, 12, 13, 21], crm_refresh_on: true, crm_hours: [12, 17, 20], site_on: true, site_hours: [9, 14, 19],
+  offers_on: true, offers_hours: [9, 23], crm_report_on: true, crm_report_hour: 23, msg_alert_on: true, msg_every_h: 2, wa_replies_on: true,
+  cust_on: true, cust_from: 9, cust_to: 24, late_on: true, late_days: [0, 2, 5], late_hour: 10, media_on: true, media_day: 5, media_hour: 9,
+  state_bk_on: true, state_bk_hour: 22, report_time: '08:45' };
+const schNow = () => ({ ...SCH_DEF, ...((VCUR && VCUR.sched) || {}) });
+const hLab = h => h === 0 ? '12 بالليل' : h === 24 ? '12 بالليل (آخر اليوم)' : h === 12 ? '12 ضهر' : `${h % 12}${h < 12 ? ' ص' : ' م'}`;
+const DAYS = [[5, 'السبت'], [6, 'الأحد'], [0, 'الاتنين'], [1, 'التلات'], [2, 'الأربع'], [3, 'الخميس'], [4, 'الجمعة']];
+const dLab = d => (DAYS.find(x => x[0] === +d) || [0, '؟'])[1];
+// t: hours = ساعات متعددة · days = أيام · hour/hourEnd = ساعة واحدة · every = كل X ساعة · day = يوم · time = وقت · on = مفتاح بس
+const SCH = [
+  ['📊 تقارير الصبح', [
+    { k: 'report_time', t: 'time', l: 'ميعاد تقارير الصبح', d: 'مبيعات ومخزون وطلبية الموقع وغيرهم. السيرفر بيغيّر المهمة لوحده وبيبعتلك رسالة تأكيد (محاولة واحدة في اليوم). لو فشل بيقولك.' }]],
+  ['🛒 الطلبية', [
+    { on: 'order_on', k: 'order_hours', t: 'hours', l: 'تحديث الطلبية خلال اليوم', d: 'العلامات والتعديلات بتفضل زي ما هي. (طلبية الصبح جزء من تقارير الصبح)' }]],
+  ['👥 متابعة العملاء', [
+    { on: 'crm_refresh_on', k: 'crm_hours', t: 'hours', l: 'تحديث قوايم العملاء أوتوماتيك', d: 'زرار «تحديث» في صفحة العملاء بيفضل شغال في أي وقت.' },
+    { on: 'crm_report_on', k: 'crm_report_hour', t: 'hour', l: 'رسالة متابعة العملاء (تقرير اليوم)', d: 'لازم تكون متفعّلة قبل كده بأمر «فعّل متابعة» في البوت — المفتاح ده بيقفلها بس.' }]],
+  ['🌐 الموقع', [
+    { on: 'site_on', k: 'site_hours', t: 'hours', l: 'نشر كتالوج الموقع أوتوماتيك', d: 'لازم يكون متفعّل قبل كده بأمر «موقع فعّل» — المفتاح ده بيقفله بس.' }]],
+  ['🔔 تنبيهات جروب الفرع', [
+    { on: 'cust_on', t: 'on', l: 'وصل صنف لطلب عميل', d: 'كل نص ساعة في ساعات التنبيهات تحت.' },
+    { on: 'late_on', k: 'late_days', t: 'days', l: 'رسالة الطلبات المتأخرة', d: 'مرة في اليوم في الأيام دي، من الساعة اللي هتختارها.', k2: 'late_hour', t2: 'hour' },
+    { on: 'msg_alert_on', k: 'msg_every_h', t: 'every', l: 'رسايل الماسنجر اللي مستنية رد', d: 'كل كام ساعة.' },
+    { on: 'wa_replies_on', t: 'on', l: 'ردود العملاء على واتساب', d: 'كل 10 دقايق في ساعات التنبيهات.' },
+    { on: 'offers_on', k: 'offers_hours', t: 'hours', l: 'نواقص العروض' },
+    { k: 'cust_from', k2: 'cust_to', t: 'range', l: 'ساعات التنبيهات (وصل صنف · الماسنجر · ردود الواتساب)', d: 'برا الساعات دي مفيش تنبيهات.' }]],
+  ['📣 الميديا باير والنسخة الاحتياطية', [
+    { on: 'media_on', k: 'media_day', t: 'day', l: 'تقرير الميديا باير الأسبوعي', d: 'اليوم + الساعة.', k2: 'media_hour', t2: 'hour' },
+    { on: 'state_bk_on', k: 'state_bk_hour', t: 'hour', l: 'نسخة الإعدادات الاحتياطية على تليجرام', d: 'بتتبعت مرة في اليوم بعد الساعة دي (لو فيه تغيير).' }]]];
+const SCH_ITEMS = SCH.flatMap(g => g[1]);
+const SCH_LABEL = {};
+SCH_ITEMS.forEach(i => { if (i.on) SCH_LABEL[i.on] = i.l; if (i.k) SCH_LABEL[i.k] = i.l; });
+SCH_LABEL.cust_to = SCH_LABEL.cust_from; SCH_LABEL.late_hour = 'ساعة رسالة المتأخر'; SCH_LABEL.media_hour = 'ساعة الميديا باير'; SCH_LABEL.report_time = 'ميعاد تقارير الصبح';
+const schVal = (k, v) => typeof v === 'boolean' ? (v ? 'شغّال' : 'مقفول') : k === 'late_days' ? ((v || []).map(dLab).join('، ') || 'ولا يوم')
+  : Array.isArray(v) ? ((v || []).map(hLab).join('، ') || 'ولا ساعة') : k === 'msg_every_h' ? `كل ${v} ساعة` : k === 'media_day' ? dLab(v) : k === 'report_time' ? v : hLab(+v);
+function schedDiff(b, a) {
+  b = { ...SCH_DEF, ...(b || {}) }; a = { ...SCH_DEF, ...(a || {}) };
+  return Object.keys(SCH_DEF).filter(k => JSON.stringify(b[k]) !== JSON.stringify(a[k])).map(k => {
+    const on = k.endsWith('_on'), base = SCH_ITEMS.find(i => i.on === k);
+    return `${on && base ? base.l : (SCH_LABEL[k] || k)}${on ? '' : k.endsWith('_hour') || k === 'cust_from' || k === 'cust_to' ? ' (ساعة)' : ''}: ${schVal(k, b[k])} ← ${schVal(k, a[k])}`; }).join(' · ');
+}
+function srvDiff(b, a) {
+  const out = [];
+  if ((b && b.targets) || (a && a.targets)) {
+    b = b || {}; a = a || {}; const bt = b.targets || {}, at = a.targets || {};
+    const tx = t => `${money(t.cash)} نقدي + ${money(t.social)} سوشيال`;
+    out.push(...[...new Set([...Object.keys(bt), ...Object.keys(at)])].sort().map(k => !at[k] ? `هدف ${mName(k)} اتشال` : !bt[k] ? `هدف ${mName(k)}: ${tx(at[k])}`
+      : +bt[k].cash !== +at[k].cash || +bt[k].social !== +at[k].social ? `هدف ${mName(k)}: ${tx(bt[k])} ← ${tx(at[k])}` : '').filter(Boolean));
+  }
+  if ((b && b.sched) || (a && a.sched)) { const d = schedDiff(b && b.sched, a && a.sched); if (d) out.push(d); }
+  return out.join(' · ') || 'من غير تغيير';
+}
+function renderSched() {
+  const B = ROOT.querySelector('#schBox'), S = schNow(), ro = adm() && !VERR, dis = ro ? '' : 'disabled';
+  const hoursUi = (k, list, max) => `<div class="hrs" data-k="${k}" data-ty="list">${Array.from({ length: max }, (_, h) => `<label class="${list.includes(h) ? 'on' : ''}"><input type="checkbox" value="${h}" ${list.includes(h) ? 'checked' : ''} ${dis}>${hLab(h)}</label>`).join('')}</div>`;
+  const daysUi = (k, list) => `<div class="hrs" data-k="${k}" data-ty="list">${DAYS.map(([d, n]) => `<label class="${list.includes(d) ? 'on' : ''}"><input type="checkbox" value="${d}" ${list.includes(d) ? 'checked' : ''} ${dis}>${n}</label>`).join('')}</div>`;
+  const sel = (k, opts, v, lab) => `<select data-k="${k}" data-ty="num" ${dis} aria-label="${esc(lab || k)}">${opts.map(([val, n]) => `<option value="${val}" ${+val === +v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+  const H24 = Array.from({ length: 24 }, (_, h) => [h, hLab(h)]), HEND = Array.from({ length: 24 }, (_, h) => [h + 1, hLab(h + 1)]);
+  const ctl = i => i.t === 'time' ? `<input type="time" data-k="${i.k}" data-ty="str" value="${S[i.k]}" ${dis} style="min-height:42px" aria-label="${esc(i.l)}">`
+    : i.t === 'hours' ? hoursUi(i.k, S[i.k], 24) : i.t === 'days' ? daysUi(i.k, S[i.k]) + `<div class="num" style="margin-top:8px"><div><label>من الساعة</label>${sel(i.k2, H24, S[i.k2])}</div></div>`
+    : i.t === 'hour' ? `<div class="num"><div><label>الساعة</label>${sel(i.k, H24, S[i.k])}</div></div>`
+    : i.t === 'every' ? `<div class="num"><div><label>كل</label>${sel(i.k, Array.from({ length: 12 }, (_, n) => [n + 1, `${n + 1} ساعة`]), S[i.k])}</div></div>`
+    : i.t === 'day' ? `<div class="num"><div><label>اليوم</label>${sel(i.k, DAYS, S[i.k])}</div><div><label>الساعة</label>${sel(i.k2, H24, S[i.k2])}</div></div>`
+    : i.t === 'range' ? `<div class="num"><div><label>من</label>${sel(i.k, H24, S[i.k])}</div><div><label>لحد</label>${sel(i.k2, HEND, S[i.k2])}</div></div>` : '';
+  B.innerHTML = `<div class="grp" style="margin-top:22px">⏰ المواعيد وتشغيل / إيقاف الرسايل</div>
+    <p class="sub" style="margin:0">كل ميعاد هنا هو اللي بيشتغل بيه السيرفر. المفتاح المقفول = الرسالة دي متتبعتش. أي حاجة مش مغيّرها بتفضل زي ما كانت.</p>
+    ${SCH.map(([g, items]) => `<div class="grp">${esc(g)}</div>` + items.map(i => `<div class="sch" data-it="${i.on || i.k}">
+      <div class="row" style="border-bottom:0"><div><b>${esc(i.l)}</b>${i.d ? `<small>${esc(i.d)}</small>` : ''}</div>
+        ${i.on ? `<span class="sw"><input type="checkbox" data-k="${i.on}" data-ty="bool" ${S[i.on] ? 'checked' : ''} ${dis} aria-label="${esc(i.l)}"><span></span></span>` : ''}</div>
+      <div class="ctl" style="padding:0 4px 12px;border-bottom:1px solid var(--line)">${ctl(i)}</div></div>`).join('')).join('')}
+    ${ro ? `<div class="bar"><button id="sSave">حفظ المواعيد</button><button class="ghost" id="sReset" disabled>إلغاء التعديلات</button><span class="sub" id="schMsg"></span></div>
+    <p class="sub" style="font-size:12.5px">السيرفر بياخد الجديد خلال 10 دقايق. تقارير الصبح (ميعاد واحد بس) مفيهاش مفتاح إيقاف.</p>` : ''}`;
+  if (!ro) return;
+  const read = () => { const o = {}; B.querySelectorAll('[data-k]').forEach(e => { const k = e.dataset.k, ty = e.dataset.ty;
+    o[k] = ty === 'bool' ? e.checked : ty === 'str' ? e.value : ty === 'num' ? +e.value : [...e.querySelectorAll('input:checked')].map(x => +x.value).sort((a, b) => a - b); }); return o; };
+  const refresh = () => { const o = read();
+    B.querySelectorAll('.sch').forEach(r => { const on = r.querySelector('input[data-ty="bool"]'); r.querySelector('.ctl').style.opacity = on && !on.checked ? '.45' : '1'; });
+    B.querySelectorAll('.hrs label').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+    const ch = Object.keys(SCH_DEF).filter(k => JSON.stringify(o[k]) !== JSON.stringify(S[k])).length;
+    B.querySelector('#sReset').disabled = !ch; B.querySelector('#schMsg').textContent = ch ? `${ch} تغيير مستني الحفظ` : ''; };
+  B.querySelectorAll('[data-k]').forEach(e => { e.onchange = refresh; });
+  B.querySelector('#sReset').onclick = () => renderSched();
+  refresh();
+  B.querySelector('#sSave').onclick = async () => {
+    const o = read(), msg = B.querySelector('#schMsg');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(o.report_time || '')) { msg.innerHTML = '<span class="err">⚠ اكتب ميعاد تقارير الصبح بالساعة والدقيقة</span>'; return; }
+    if (o.cust_from >= o.cust_to) { msg.innerHTML = '<span class="err">⚠ بداية ساعات التنبيهات لازم تبقى قبل النهاية</span>'; return; }
+    const empty = SCH_ITEMS.filter(i => i.on && (i.t === 'hours' || i.t === 'days') && o[i.on] && !(o[i.k] || []).length).map(i => i.l);
+    if (empty.length && !confirm(`مفيش ولا ساعة/يوم متعلّم في: ${empty.join('، ')}.\nمعناها الرسالة دي مش هتتبعت خالص. متأكد؟`)) return;
+    const was = schNow(), diff = schedDiff(was, o);
+    if (!diff) { msg.textContent = 'مفيش تغيير'; return; }
+    if (!confirm(`هتغيّر:\n${diff}\nمتأكد؟`)) return;
+    await saveSched(o, '');
+  };
+}
+async function saveSched(S, note) {
+  const before = { sched: schNow() }, store = {}, after = { ...SCH_DEF, ...S };
+  Object.keys(SCH_DEF).forEach(k => { if (JSON.stringify(after[k]) !== JSON.stringify(SCH_DEF[k])) store[k] = after[k]; });
+  await persist(async () => {   // mergeFields: بيبدّل المواعيد كلها ويسيب الأهداف زي ما هي
+    await setDoc(doc(db(), 'panel', 'server'), { sched: store, at: serverTimestamp(), by: who() }, { mergeFields: ['sched', 'at', 'by'] });
+    await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'server', before, after: { sched: after }, note });
+  }, '✔ اتحفظ — السيرفر هياخده خلال 10 دقايق', '#schMsg');
+}
+
+async function persist(fn, okMsg, sel) {
+  const msg = () => ROOT.querySelector(sel || '#pnlMsg');
   if (msg()) msg().textContent = 'بحفظ…';
   try {
     await fn(); await load(); render();
