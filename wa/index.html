@@ -130,9 +130,13 @@ async function pushUi() {
 let MOUNTED = false;
 onAuthStateChanged(auth, async user => {
   if (!user) { MOUNTED = false; $('p').value = ''; show('login'); return; }
-  let admin = false, dev = false;
-  try { admin = (await getDoc(doc(db, 'admins', user.uid))).exists(); } catch (e) { }
-  if (!admin) { try { dev = (await getDoc(doc(db, 'crmdevs', user.uid))).exists(); } catch (e) { } }        // يوزر الموظفين المشترك (crm)
+  let admin = false, dev = false, failed = false;
+  // (11/12) كان أي فشل مؤقت في القراية (نت ضعيف/كوتة Firestore) بيتفسّر «مش مصرّح» ويطلّع الحساب بره = خروج كل شوية.
+  // دلوقتي: الخروج بس لو القراية نجحت والمستند مش موجود؛ لو فشلت نعيد المحاولة ونسيب الجلسة.
+  const chk = async (col) => { for (let i = 0; i < 3; i++) { try { return (await getDoc(doc(db, col, user.uid))).exists(); } catch (e) { if (e?.code === 'permission-denied') return false; await new Promise(r => setTimeout(r, 1500 * (i + 1))); } } failed = true; return false; };
+  admin = await chk('admins');
+  if (!admin) dev = await chk('crmdevs');                         // يوزر الموظفين المشترك (crm)
+  if (!admin && !dev && failed) { MOUNTED = false; show('boot'); $('boot').textContent = '⚠️ مفيش اتصال كويس — بحاول تاني…'; setTimeout(() => location.reload(), 8000); return; }
   if (!admin && !dev) { await signOut(auth); show('login'); $('le').textContent = 'الحساب ده مش مصرّح له بالصفحة دي.'; return; }
   if (MOUNTED) return; MOUNTED = true;
   STAFF = !admin;
