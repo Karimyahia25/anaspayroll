@@ -265,7 +265,7 @@ function filtered() {
    رسايل القوايم الأساسية بتتبني هنا (مش من السيرفر)، ورسايل تبويبات الحملات (حفاضات/فيتامينات/سوشيال) بتتبني في تبويباتها. */
 const TIPSHIFT = {}, NOTIP = {};
 const tipFor = c => { const k = tkOf(c); return !k || NOTIP[c.id] ? null : pickTip(c.id, k, TIPSHIFT[c.id] || 0); };
-const withTip = (c, base) => { const x = tipFor(c); return x ? `${base}\n\n💡 معلومة في 30 ثانية:\n${x.t}\n${x.q}` : base; };
+const withTip = (c, base) => { const x = tipFor(c); return x ? `${base}\n\n💡 حبينا نشاركك معلومة بسيطة تفيد حضرتك:\n${x.t}\n${x.q}` : base; };
 const itemsPhrase = c => {
   const L = (c.items || []).slice(0, 3).map(i => nm(String(i[0]).replace(/\s*\(آخر مرة:.*?\)/, ''))).filter(Boolean);
   return { txt: L.length > 2 ? `${L[0]} و${L[1]} وغيرهم` : L.join(' و'), many: L.length > 1 };
@@ -280,7 +280,7 @@ function friendlyMsg(c) {
   const n = greetA(c.name), hi = n === 'حضرتك' ? '' : ' ' + n, g = c.grp || [], bn = babyNames(c);
   if (c.status === 'بعد' || g[0] === 'lapsed') {
     const had = [bn.d.length ? 'حفاضات ' + bn.d[0] : '', bn.m.length ? 'لبن ' + bn.m[0] : ''].filter(Boolean).join(' و');
-    return `السلام عليكم ورحمة الله${hi} 🌿\nمعاك صيدلية د. أنس نحيلة — وحشتنا حضرتك 💚\n${had ? `كنت بتاخد عندنا ${had}، ومتوفرين لو محتاجه.\n` : ''}حبينا نطمّن عليك، ولو فيه أي ملاحظة على خدمتنا يهمنا نعرفها. إحنا موجودين 24 ساعة ونوصّل لحد باب بيتك.`;
+    return `السلام عليكم ورحمة الله${hi} 🌿\nمعاك صيدلية د. أنس نحيلة 💚\n${had ? `كنت بتاخد عندنا ${had}، ومتوفرين لو محتاجه.\n` : ''}حبينا نطمّن على حضرتك، ولو عندك أي استفسار عن دواء أو منتج أو سعر ابعتلنا في أي وقت — إحنا موجودين 24 ساعة ونوصّل لحد باب بيتك.`;
   }
   // (19/11، طلبه) عميل بياخد حفاضات/لبن + علاج شهري (مثلاً طارق شعبان): الرسالة بتجمع الاتنين مش الحفاضات بس
   const head = `أهلاً${hi} 🌿
@@ -306,7 +306,10 @@ const baseMsg = c => c.camp ? String(c.msg || '') : friendlyMsg(c);
    رسايل واتساب المعتمدة من ميتا (whatsapp.js) مش بتتغير من هنا — قوالب. */
 const SITE_LINE = '🌐 لمتابعة أقوى العروض والخصومات: www.anasnehila.com';
 const addSite = m => /anasnehila\.com/.test(m) ? m : `${m}\n\n${SITE_LINE}`;
-const msgOf = c => socFix(c, addSite(withTip(c, baseMsg(c))));
+/* (11/12، طلبه) رسايل بتشجّع على الاستفسار: سطر «عندك أي استفسار؟ صيدلي متخصص هيرد عليك فوراً» قبل المعلومة (لو الرسالة فيها «استفسار» أصلاً مبيتكررش) */
+const ASK_LINE = 'عندك أي استفسار؟ ابعتلنا وصيدلي متخصص هيرد عليك فوراً 💬';
+const addAsk = m => /استفسار/.test(m) ? m : `${m}\n${ASK_LINE}`;
+const msgOf = c => socFix(c, addSite(withTip(c, addAsk(baseMsg(c)))));
 function refreshMsg(id, el) {                              // بعد تغيير النصيحة: نحدّث نص الرسالة في الكارت ونفتحه
   const card = el.closest('.cc'), c = cardFor(id), d = card && card.querySelector('details.msg'); if (!d) return;
   d.querySelector('pre').textContent = msgOf(c); d.open = true;
@@ -863,7 +866,7 @@ function wireWait(b) {
    «بحث بصنف» ← الصنف اللي بتدوّر عليه · «بحث بعميل» ← مربع «الصنف» (اختياري). نوعين: ✅ الصنف متوفر · 🔔 متابعة. من غير جرعات ولا خصومات.
    نسخ الرسالة + أزرار النتيجة (بتتسجل في سجل التواصل بقايمة «بحث صنف/بحث عميل»). */
 const FU = { mode: 'ok' };
-const itemMsg = (name, item, mode) => addSite(itemMsg0(name, item, mode));
+const itemMsg = (name, item, mode) => addSite(addAsk(itemMsg0(name, item, mode)));
 function itemMsg0(name, item, mode) {
   const hi = `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة`, it = nm(item || '');
   if (!it) return `${hi}، بنطمن على حضرتك. ولو احتجت أي حاجة نوصلهالك لحد باب بيتك، وأي استفسار إحنا موجودين 💚`;
@@ -1048,7 +1051,7 @@ function socView() {
       <label class="chip">من <input type="date" id="sfrom" value="${SO.from}" style="width:auto;min-height:0"></label>
       <button class="chip" id="sall">كل الوقت</button></div>
     <div id="clist">${rows.slice(0, SO.shown).map(r => {
-      const msg = `أهلاً ${greetA(r.name)} 🌿 معاك صيدلية أنس نحيلة.\n${SOC_LINE}\nبنطمن على حضرتك، وحابين نفكرك إننا موجودين 24 ساعة والتوصيل لحد البيت.\nوعندنا كمان خصومات على مستحضرات التجميل.\nلو محتاج حاجة قولنا 💚`;
+      const msg = `أهلاً ${greetA(r.name)} 🌿 معاك صيدلية أنس نحيلة.\n${SOC_LINE}\nبنطمن على حضرتك، وحابين نفكرك إننا موجودين 24 ساعة والتوصيل لحد البيت.\nوعندنا كمان خصومات على مستحضرات التجميل 💚`;
       return campCard(r, 'soc', ['soc'], msg);
     }).join('') || '<div class="banner">مفيش عملاء بالفلاتر دي.</div>'}</div>
     ${rows.length > SO.shown ? `<button class="ghost more" id="smore">عرض المزيد (${rows.length - SO.shown})</button>` : ''}`;
