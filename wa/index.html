@@ -129,7 +129,12 @@ async function pushUi() {
 
 let MOUNTED = false;
 onAuthStateChanged(auth, async user => {
-  if (!user) { MOUNTED = false; $('p').value = ''; show('login'); return; }
+  if (!user) {
+    const was = MOUNTED; MOUNTED = false; $('p').value = ''; show('login');
+    // (11/12) تشخيص «بيطلع بره»: لو كان داخل وبقى مش داخل من غير ما يدوس خروج، نكتب ده على الشاشة
+    if (was && !$('le').textContent) $('le').textContent = 'اتسجل خروج تلقائياً الساعة ' + new Date().toLocaleTimeString('ar-EG') + ' — ابعت الرسالة دي للدعم';
+    return;
+  }
   let admin = false, dev = false, failed = false;
   // (11/12) كان أي فشل مؤقت في القراية (نت ضعيف/كوتة Firestore) بيتفسّر «مش مصرّح» ويطلّع الحساب بره = خروج كل شوية.
   // دلوقتي: الخروج بس لو القراية نجحت والمستند مش موجود؛ لو فشلت نعيد المحاولة ونسيب الجلسة.
@@ -137,7 +142,7 @@ onAuthStateChanged(auth, async user => {
   admin = await chk('admins');
   if (!admin) dev = await chk('crmdevs');                         // يوزر الموظفين المشترك (crm)
   if (!admin && !dev && failed) { MOUNTED = false; show('boot'); $('boot').textContent = '⚠️ مفيش اتصال كويس — بحاول تاني…'; setTimeout(() => location.reload(), 8000); return; }
-  if (!admin && !dev) { await signOut(auth); show('login'); $('le').textContent = 'الحساب ده مش مصرّح له بالصفحة دي.'; return; }
+  if (!admin && !dev) { const why = `admins=${admin} crmdevs=${dev} uid=${user.uid.slice(0, 6)}`; await signOut(auth); show('login'); $('le').textContent = 'الحساب ده مش مصرّح له بالصفحة دي. (' + why + ')'; return; }
   if (MOUNTED) return; MOUNTED = true;
   STAFF = !admin;
   if (STAFF) {                                                      // وضع الموظف: المفتاح المحدود بيتجاب من Firestore (الأدمن هو اللي ولّده) — محدش بيلزق حاجة
