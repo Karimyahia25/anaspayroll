@@ -436,6 +436,7 @@ function periodRange() {
     case 'yest': return [back(1), back(1)];
     case '7': return [back(6), t];
     case 'month': return [t.slice(0, 8) + '01', t];
+    case 'day': { const d = ST.day || t; return [d, d]; }   // (12/12، طلبه) يوم واحد بالتقويم
     case 'custom': { let a = ST.from || t, b = ST.to || t; if (a > b) [a, b] = [b, a]; const lim = addDay(b, -119); if (a < lim) a = lim; return [a, b]; }   // أقصى 120 يوم
     default: return [back(89), t];                                                                                                              // «آخر 90 يوم»
   }
@@ -491,14 +492,14 @@ function driverStats(list, bm) {
 function render() {
   if (!ROOT) return;
   const act = active(), tabs = [['live', '🛵 شغّال دلوقتي', act.length], ['today', '✅ اتسلّمت النهارده', [...DONE.values()].filter(o => o.driverName && o.endTime).length]];
-  if (seeStats()) tabs.push(['stats', '📊 الطيارين'], ['log', '📋 السجل'], ['audit', '🧾 سجل التغييرات']);
+  if (seeStats()) tabs.push(['stats', '📊 الطيارين'], ['log', '📋 السجل'], ['comm', '💰 العمولة'], ['audit', '🧾 سجل التغييرات']);
   if (!tabs.some(t => t[0] === ST.view)) ST.view = 'live';
-  const hk = periodRange().join('|'), hist = seeStats() && (ST.view === 'stats' || ST.view === 'log');
+  const hk = periodRange().join('|'), hist = seeStats() && (ST.view === 'stats' || ST.view === 'log' || ST.view === 'comm');
   if (hist && ST.histKey !== hk && !ST.loading) { ST.loading = true; loadHist(hk); }
   if (ST.commOpen) commEnsure();
   if (ST.view === 'audit' && seeStats()) audEnsure();
   const body = !READY ? '<p class="sub">جاري التحميل…</p>' : ST.view === 'live' ? liveHtml(act) : ST.view === 'today' ? todayHtml() : ST.view === 'audit' ? audHtml()
-    : (ST.loading || ST.histKey !== hk) ? `${filterBar()}<div class="empty">⏳ جاري تحميل أوردرات الفترة…</div>` : ST.view === 'stats' ? statsHtml() : logHtml();
+    : (ST.loading || ST.histKey !== hk) ? `${filterBar()}<div class="empty">⏳ جاري تحميل أوردرات الفترة…</div>` : ST.view === 'stats' ? statsHtml() : ST.view === 'comm' ? commTabHtml() : logHtml();
   ROOT.innerHTML = `<div class="dbar">${tabs.map(t => `<button class="${ST.view === t[0] ? 'on' : ''}" data-v="${t[0]}">${t[1]}${t[2] != null ? `<span class="n">${t[2]}</span>` : ''}</button>`).join('')}
 </div>
     ${body}${ST.ask ? askHtml() : ''}`;
@@ -732,6 +733,24 @@ function statsHtml() {
   <p class="sub">اتحمّل ${N(HIST.length)} أوردر للفترة دي (لحد امبارح، بيتحفظوا 6 ساعات — والنهارده من الشاشة الحية؛ زرار التحديث بيقرا من جديد).</p>`;
 }
 
+// (12/12، طلبه) تاب «العمولة»: نفس فلاتر السجل (يوم معيّن بالتقويم / فترة + مندوب + منطقة) ← إجمالي العمولة + لكل مندوب + الأوردرات اللي عليها عمولة
+function commTabHtml() {
+  const list = filtered().filter(paid).sort((a, b) => b.endTime - a.endTime), per = new Map();
+  list.forEach(o => { const x = per.get(o.driverName) || { c: 0, m: 0 }; x.c++; x.m += commOf(o); per.set(o.driverName, x); });
+  const rows = [...per.entries()].sort((a, b) => b[1].m - a[1].m), tm = list.reduce((s, o) => s + commOf(o), 0);
+  const [a, b] = periodRange(), dl = k => `${+k.slice(8)}/${+k.slice(5, 7)}`, lbl = a === b ? `يوم ${dl(a)}` : `من ${dl(a)} لـ ${dl(b)}`;
+  return `${filterBar()}
+  <div class="dk"><div style="border-inline-start-color:#f59e0b"><div class="l">إجمالي العمولة — ${lbl}${ST.driver ? ' — ' + esc(nm(ST.driver)) : ''}</div><div class="v">${M(tm)}</div></div>
+    <div><div class="l">أوردرات عليها عمولة</div><div class="v">${N(list.length)}</div></div></div>
+  <h3 class="sec">لكل مندوب</h3><div class="tw"><table><tr><th class="l">المندوب</th><th>أوردرات بعمولة</th><th>العمولة</th></tr>
+  ${rows.map(([n, x]) => `<tr><td class="l"><b>${esc(nm(n))}</b></td><td>${x.c}</td><td><b style="color:#b45309">${M(x.m)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="empty">مفيش عمولة في الفترة دي</td></tr>'}
+  ${rows.length > 1 ? `<tr><td class="l"><b>الإجمالي</b></td><td><b>${N(list.length)}</b></td><td><b style="color:#b45309">${M(tm)}</b></td></tr>` : ''}</table></div>
+  <h3 class="sec">الأوردرات اللي عليها عمولة</h3><div class="tw"><table><tr><th class="l">اليوم</th><th>اتسلّم</th><th class="l">المندوب</th><th class="l">العميل</th><th>المنطقة</th><th>القيمة</th><th>العمولة</th></tr>
+  ${list.slice(0, ST.shown).map(o => `<tr><td class="l">${dayLbl(o.endTime)}</td><td>${timeStr(o.endTime)}</td><td class="l">${esc(nm(o.driverName))}</td><td class="l">${esc(o.customerName || '—')}</td><td><span class="tag o">${esc(T.zoneOf(o.zone).n || '—')}</span></td><td>${M(o.orderValue)}</td><td><b>${M(commOf(o))}</b></td></tr>`).join('') || '<tr><td colspan="7" class="empty">—</td></tr>'}</table></div>
+  ${list.length > ST.shown ? `<button class="ghost" data-more>عرض المزيد (${list.length - ST.shown})</button>` : ''}
+  <p class="sub">العمولة = المتخزنة على كل أوردر وقت التسليم (دلوقتي: ${commTxt()}). اليوم = من ${DAY_H} الصبح لـ ${DAY_H} الصبح اللي بعده. لعمولة مندوب في يوم: «📅 يوم معيّن» ← اختار اليوم ← اختار المندوب.</p>`;
+}
+
 function logHtml() {
   const list = filtered().sort((a, b) => b.endTime - a.endTime), bm = batchMap(pool(), Date.now()), shown = list.slice(0, ST.shown);
   return `${filterBar()}<div class="tw"><table><tr><th class="l">اليوم</th><th>الفاتورة</th><th>خرج</th><th>وصل</th><th>سُلّم للعميل</th><th>الموقع</th><th>من الفاتورة</th><th>من الخروج</th><th class="l">الطيار</th><th class="l">العميل</th><th>المنطقة</th><th>عمولة</th><th>القيمة</th><th>الدفع</th><th class="l">البائع (فارما فلاي)</th><th class="l">أكّد على المندوب</th>${isAdm() ? '<th></th>' : ''}</tr>
@@ -741,10 +760,10 @@ function logHtml() {
 }
 
 function filterBar() {
-  const P = [['today', 'النهارده'], ['yest', 'إمبارح'], ['7', 'آخر 7 أيام'], ['month', 'الشهر ده'], ['all', 'آخر 90 يوم'], ['custom', 'من – إلى']];
+  const P = [['today', 'النهارده'], ['yest', 'إمبارح'], ['7', 'آخر 7 أيام'], ['month', 'الشهر ده'], ['all', 'آخر 90 يوم'], ['day', '📅 يوم معيّن'], ['custom', 'من – إلى']];
   return `<div class="ctl chips">${P.map(p => `<button class="chip ${ST.period === p[0] ? 'on' : ''}" data-p="${p[0]}">${p[1]}</button>`).join('')}</div>
   <p class="sub" style="margin:0 0 8px">اليوم = من ${DAY_H} الصبح لـ ${DAY_H} الصبح اللي بعده.</p>
-  <div class="ctl">${ST.period === 'custom' ? `<input type="date" id="fFrom" value="${ST.from}"><input type="date" id="fTo" value="${ST.to}">` : ''}
+  <div class="ctl">${ST.period === 'day' ? `<input type="date" id="fDay" value="${ST.day || opDay(Date.now())}" max="${opDay(Date.now())}">` : ''}${ST.period === 'custom' ? `<input type="date" id="fFrom" value="${ST.from}"><input type="date" id="fTo" value="${ST.to}">` : ''}
     <select id="fDrv"><option value="">كل الطيارين</option>${drvList().map(d => `<option ${ST.driver === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
     <select id="fZone"><option value="">كل المناطق</option>${T.names.map(z => `<option ${ST.zone === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div>`;
 }
@@ -782,7 +801,7 @@ function audHtml() {
 /* ---------- الأحداث ---------- */
 function bind() {
   ROOT.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { ST.period = b.dataset.p; ST.shown = 60; render(); });
-  [['fFrom', 'from'], ['fTo', 'to'], ['fDrv', 'driver'], ['fZone', 'zone']].forEach(([id, k]) => { const e = $('#' + id, ROOT); if (e) e.onchange = () => { ST[k] = e.value; ST.shown = 60; render(); }; });
+  [['fDay', 'day'], ['fFrom', 'from'], ['fTo', 'to'], ['fDrv', 'driver'], ['fZone', 'zone']].forEach(([id, k]) => { const e = $('#' + id, ROOT); if (e) e.onchange = () => { ST[k] = e.value; ST.shown = 60; render(); }; });
   ROOT.querySelectorAll('[data-asd]').forEach(sel => sel.onchange = () => { (ASG[sel.dataset.asd] = ASG[sel.dataset.asd] || {}).drv = sel.value; });
   ROOT.querySelectorAll('[data-asl]').forEach(inp => inp.oninput = () => { (ASG[inp.dataset.asl] = ASG[inp.dataset.asl] || {}).loc = inp.value; });
   ROOT.querySelectorAll('[data-az]').forEach(b => b.onclick = () => {
