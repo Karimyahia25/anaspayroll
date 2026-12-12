@@ -24,6 +24,9 @@ let MARKET = [], MDONE = {}, MUNSUB = null;
 // تعديل المورد والكمية لكل صنف (26/10، طلبه — موردين أجل ونقدي): orders/<التاريخ>_done.ov {كود: {sup?, need?, by, at}}.
 // الأصل محفوظ في r._s0 / r._n0، والتعديل بيتطبق على r.sup / r.need ← التجميع والحفظ والإكسل بياخدوه لوحدهم.
 let OV = {}, SPOPEN = null;
+// «أصناف لم تطلب أمس» (12/12، طلبه): أصناف آخر طلبية قبل النهارده اللي محدش علّم عليها ولا اتحفظت.
+// MISS = {date, rows, done: {t, saved, ov}} · TODAY = علامات وكميات طلبية النهارده (لو اتطلب النهارده يبان)
+let MISS = null, MISSUNSUB = null;
 // تحديث الطلبية من الصفحة (29/10، طلبه): الزرار بيكتب orders/refresh_req_done، والسيرفر (المراقب) بيحسب الطلبية من الرصيد دلوقتي
 // ويكتب orders/refresh_status {req, state, at}. العلامات والتعديلات محفوظة (merge_order على السيرفر) — مفيش حاجة بتضيع.
 let RSTAT = null, MYREQ = null, MYREQ_T = 0, RUNSEEN = '', RUNUNSUB = null;
@@ -124,6 +127,14 @@ function css() {
 @media (prefers-reduced-motion:reduce){#ordRoot *,#ordFx *{animation:none!important;transition:none!important}}
 #ordRoot .loose{margin:4px 0 2px;background:#EFE3FB;color:#5B2A91;border:1px solid #CDB3EC;border-radius:10px;padding:4px 10px;font-weight:800;font-size:13px;line-height:1.6}
 #ordRoot .rare{margin:4px 0 2px;background:#FDE2E1;color:#B3261E;border:1px solid #F3A9A2;border-radius:10px;padding:4px 10px;font-weight:800;font-size:13px;line-height:1.6}
+#ordRoot .cpb{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:36px;margin-inline-end:6px;vertical-align:middle;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px;cursor:pointer;padding:0 6px}
+#ordRoot .cpb.ok{background:#1B7F3B;border-color:#1B7F3B;color:#fff}
+#ordRoot .nx{margin:4px 0 2px;background:#FFEDD5;color:#9A3412;border:1px solid #FDBA74;border-radius:10px;padding:4px 10px;font-weight:800;font-size:13px;line-height:1.6}
+#ordRoot .lx.soon{color:#A32E1E;font-weight:800}
+#ordRoot .tabs2 button.ms{border-color:#A32E1E;color:#A32E1E}#ordRoot .tabs2 button.ms.on{background:#A32E1E;color:#fff}
+#ordRoot .msact{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+#ordRoot .msh{padding:10px 14px;font-weight:800;color:#1F2A44}
+#ordRoot .mrow2{grid-template-columns:1fr auto}
 #ordRoot .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#0F1B2D;color:#fff;padding:10px 18px;border-radius:12px;z-index:80;font-size:14px}
 `;
   document.head.appendChild(s);
@@ -174,6 +185,7 @@ async function reloadLatest() {
     const L = await getDoc(doc(DB, 'orders', 'latest'));
     if (!L.exists()) return;
     LATEST = L.data().date; LATEST_AT = (L.data().at || '') + (L.data().ver ? ' · نسخة ' + L.data().ver : '');
+    if (!MISS || MISS.date >= LATEST || shiftDay(MISS.date, 1) !== LATEST) await loadMissed();
     if (!wasLatest) { render(); return; }
     if (await loadDate(LATEST)) {
       try { const m = await getDoc(doc(DB, 'orders', 'market')); MARKET = m.exists() ? JSON.parse(m.data().d || '[]') : MARKET; } catch (e) {}
@@ -431,7 +443,7 @@ async function exportXl(done) {
   if (!pick.length) { toast(done ? 'مفيش أصناف متعلّم عليها لسه' : 'كل الأصناف اتطلبت 🎉'); return; }
   try { await loadXlsx(); } catch (e) { toast(e.message); return; }
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
-  const head = ['المورد', 'الكود', 'الصنف', 'ABC', 'الرصيد', 'المطلوب (علب)', 'خصم المورد ده %', 'آخر شرا', 'آخر مورد', 'خصمه %', 'ملاحظة',
+  const head = ['المورد', 'الكود', 'الصنف', 'ABC', 'الرصيد', 'المطلوب (علب)', 'خصم المورد ده %', 'آخر شرا', 'آخر مورد', 'خصمه %', 'ملاحظة', 'صلاحية آخر قطعة اتباعت', 'رصيد قريب الانتهاء',
     ...(done ? ['اتطلب بواسطة', 'الساعة'] : []), ...(RECV ? ['الاستلام'] : [])];
   const title = done ? 'اللي اتطلب' : 'اللي متطلبش';
   SHEETS.forEach(([k, nm]) => {
@@ -443,11 +455,11 @@ async function exportXl(done) {
       const D = DONE[r.code], R = recvOf(r);
       const note = [r.up ? 'السعر زاد' : '', r.sea ? 'صيفي — بمعدل آخر 30 يوم' : '', r.moved || '',
         r.loose ? `رصيده أقل من علبة (${r.loose[0]}) — بعد العلبة يكفي ~${r.loose[1]} يوم` : '', r.rare ? `اتباع ${r.rare[0] === 1 ? 'مرة' : 'مرتين'} بس في 90 يوم — آخرها ${r.rare[1]}` : '', r.kept ? 'اتعلّم عليه قبل التحديث' : '', r.sup !== r._s0 ? `المورد اتغير من ${r._s0}` : '', r.need !== r._n0 ? `الكمية اتغيرت من ${r._n0}` : '', r.pend ? `اتطلب امبارح ولسه موصلش ${String(Math.round(r.pend * 100) / 100)} علبة${r.pend_sup ? ' من ' + r.pend_sup : ''}` : ''].filter(Boolean).join(' · ');
-      return [r.sup, r.code, r.name, r.abc, r.stock, r.need, r.sd ?? '', r.last || '', r.lsup || '', r.ld ?? '', note,
+      return [r.sup, r.code, r.name, r.abc, r.stock, r.need, r.sd ?? '', r.last || '', r.lsup || '', r.ld ?? '', note, r.lx || '', nxText(r.nx),
         ...(done ? [D.by || '', D.at || ''] : []), ...(RECV ? [R ? (R.st === 'extra' ? 'وصل من غير علامة' : RC[R.st]) + (R.q > 0 ? ' ' + Math.round(R.q * 100) / 100 + ' من ' + R.sups.join('، ') : '') : ''] : [])];
     })];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [18, 9, 40, 6, 10, 11, 12, 10, 18, 8, 26, 14, 8, 30].slice(0, head.length).map(w => ({ wch: w }));
+    ws['!cols'] = [18, 9, 40, 6, 10, 11, 12, 10, 18, 8, 26, 20, 22, 14, 8, 30].slice(0, head.length).map(w => ({ wch: w }));
     ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: head.length - 1 } }];
     ws['!views'] = [{ RTL: true }];
     XLSX.utils.book_append_sheet(wb, ws, nm.replace(/[^\u0600-\u06FF a-zA-Z]/g, '').trim().slice(0, 31));
@@ -467,8 +479,8 @@ function marketHtml() {
     <div class="grp">${list.map(m => {
       const D = MDONE[m.c];
       return `<div class="row mrow ${D ? 'ok' : ''}"><div></div>
-        <div><div class="nm">${esc(m.n)}</div>
-          <div class="mt">كود ${m.c} · ${m.sh === 'supply' ? 'مستلزمات وتجميل' : 'أدوية'} · كان بيتباع ~${P(m.m)} علبة/شهر (${m.inv} فاتورة) · آخر بيع ${esc(m.last)}
+        <div><div class="nm">${cpBtn(m.n)}${esc(m.n)}</div>
+          <div class="mt">كود ${m.c} · ${m.sh === 'supply' ? 'مستلزمات وتجميل' : 'أدوية'} · كان بيتباع ~${P(m.m)} علبة/شهر (${m.inv} فاتورة) · آخر بيع ${esc(m.last)}${lxText(m)}
             ${m.ls ? `<br>آخر شرا ${esc(m.lb)} من <b>${esc(m.ls)}</b>` : ''}
             ${m.rep ? `<br><span class="sib">🔁 اتبدّل بـ ${m.rep.map(esc).join('، ')} (بيتباع)</span>` : sibLine(m.sb)}
             ${!m.rep && m.may ? `<br><span class="sibs">❓ ممكن يكون اتبدّل بـ ${m.may.map(esc).join('، ')} — لو كده دوس ⛔</span>` : ''}
@@ -516,6 +528,7 @@ function render() {
       ${LOCAL ? '' : `<div class="nav"><button data-day="-1">‹ طلبية اليوم اللي قبله</button>${DATE < LATEST ? '<button data-day="1">اليوم اللي بعده ›</button>' : ''}</div>`}</div>
     <div class="tabs2">${SHEETS.map(([k, t]) => `<button class="${ST.sheet === k ? 'on' : ''}" data-sh="${k}">${t} <small>(${cntDone(k)}/${cnt(k)})</small></button>`).join('')}
       ${MARKET.length ? `<button class="mk ${ST.sheet === 'market' ? 'on' : ''}" data-sh="market">🔍 نواقص السوق <small>(${MARKET.filter(m => MDONE[m.c] && !(m.rep && m.rep.length)).length}/${MARKET.filter(m => !(m.rep && m.rep.length)).length})</small></button>` : ''}
+      ${MISS ? `<button class="ms ${ST.sheet === 'missed' ? 'on' : ''}" data-sh="missed">📋 أصناف لم تطلب أمس <small>(${missedRows().length})</small></button>` : ''}
       <label><input type="checkbox" id="ohide" ${ST.hide ? 'checked' : ''}> خبّي اللي اتطلب</label>
       ${RECV ? `<label><input type="checkbox" id="omiss" ${ST.miss ? 'checked' : ''}> اللي موصلش أو فيه مشكلة بس</label>` : ''}
       ${canEdit() ? (() => { const u = unsaved(), ok = SAVED && !u;
@@ -523,7 +536,7 @@ function render() {
       <button class="xbtn" id="oexp">📥 تصدير إكسل</button>
       ${ST.exp ? `<div class="xmenu"><button data-x="1">✔ اللي اتطلب (${done})</button><button data-x="0">✖ اللي متطلبش (${all - done})</button></div>` : ''}
       ${SAVED ? `<div class="savedat">آخر حفظ الساعة ${esc(SAVED.at)}${SAVED.by ? ' — ' + esc(SAVED.by) : ''} · ${SAVED.n} صنف</div>` : ''}</div>
-    ${ST.sheet === 'market' ? marketHtml() : sups.map((s, i) => {
+    ${ST.sheet === 'market' ? marketHtml() : ST.sheet === 'missed' && MISS ? missedHtml() : sups.map((s, i) => {
       const list = g[s], d = list.filter(r => DONE[r.code]).length, cost = list.reduce((a, r) => a + (r.cost || 0), 0);
       // الرصيد صفر الأول، وبعدين الأكتر مطلوب (بالكمية الأصلية علشان الصف ميتنططش وانت بتعدّل الكمية) — طلبات العملاء اتشالت من الطلبية 17/11 (بتتابع من شيت جوجل + تنبيه «وصل الصنف»)
       const shown = list.filter(keep).sort((a, b) => !!b.oos - !!a.oos || (b._n0 ?? b.need) - (a._n0 ?? a.need));
@@ -540,6 +553,9 @@ function render() {
   $('#oexp', ROOT).onclick = () => { ST.exp = !ST.exp; render(); };
   if ($('#orf', ROOT)) $('#orf', ROOT).onclick = requestRefresh;
   if ($('#ofx', ROOT)) $('#ofx', ROOT).onclick = toggleFx;
+  if ($('#msxl', ROOT)) $('#msxl', ROOT).onclick = missedXl;
+  if ($('#mscp', ROOT)) $('#mscp', ROOT).onclick = async () => toast(await copyText(missedText()) ? 'القايمة اتنسخت' : 'المتصفح منع النسخ');
+  bindCopy(ROOT);
   welcomePop();
   ROOT.querySelectorAll('[data-x]').forEach(b => b.onclick = () => exportXl(b.dataset.x === '1'));
   $('#ohide', ROOT).onchange = e => { ST.hide = e.target.checked; render(); };
@@ -567,14 +583,105 @@ function supSelect(r) {
     <option value="__new">✏️ مورد مش في القايمة…</option></select> <button class="spb" data-spx="1">إلغاء</button>`;
 }
 
+// ---- صلاحية (12/12): lx = صلاحية آخر قطعة اتباعت «MM/YY» · nx = دفعات في الرصيد خلال 6 شهور [[«MM/YY», الكمية]]
+const monthsLeft = m => { const [mm, yy] = String(m).split('/').map(Number), d = new Date(); return (2000 + yy - d.getFullYear()) * 12 + (mm - 1 - d.getMonth()); };
+const nxText = nx => (nx || []).map(n => `${n[0]} (${n[1]})`).join('، ');
+const lxText = x => x.lx ? ` · صلاحية آخر قطعة اتباعت <span class="lx ${monthsLeft(x.lx) <= 6 ? 'soon' : ''}">${esc(x.lx)}</span>` : '';
+const nxLine = x => x.nx && x.nx.length ? `<div class="nx">⏳ فيه رصيد تاريخه قريب (6 شهور أو أقل): ${esc(nxText(x.nx))}</div>` : '';
+// ---- نسخ (12/12): زرار جنب اسم الصنف
+const cpBtn = t => `<button class="cpb" data-cp="${esc(t)}" title="نسخ اسم الصنف" aria-label="نسخ اسم الصنف">📋</button>`;
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(a); a.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  a.remove(); return ok;
+}
+function bindCopy(box) {                                      // مرة واحدة على الصندوق — بيشتغل مع أي إعادة رسم
+  if (box._cp) return; box._cp = true;
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('[data-cp]'); if (!b) return;
+    const ok = await copyText(b.dataset.cp);
+    if (ok) { b.classList.add('ok'); b.textContent = '✓'; setTimeout(() => { b.classList.remove('ok'); b.textContent = '📋'; }, 1200); }
+    toast(ok ? 'اتنسخ' : 'المتصفح منع النسخ');
+  });
+}
+
+// ---- أصناف لم تطلب أمس
+async function loadMissed() {
+  if (LOCAL || !LATEST) return;
+  if (MISSUNSUB) { MISSUNSUB(); MISSUNSUB = null; }
+  MISS = null;
+  for (let k = 1; k <= 7; k++) {                               // آخر يوم قبل النهارده فيه طلبية (لو يوم فات من غيرها)
+    const d = shiftDay(LATEST, -k), o = await getDoc(doc(DB, 'orders', d));
+    if (!o.exists()) continue;
+    MISS = { date: d, rows: JSON.parse(o.data().d || '[]'), done: {} };
+    MISSUNSUB = onSnapshot(doc(DB, 'orders', d + '_done'), s => { if (MISS) { MISS.done = (s.exists() && s.data()) || {}; render(); } }, () => {});
+    break;
+  }
+}
+// اللي ظهر في طلبية اليوم ده بكمية ومحدش علّم عليه ولا دخل في «حفظ الطلبية»
+function missedRows() {
+  if (!MISS) return [];
+  const t = MISS.done.t || {}, sv = (MISS.done.saved && MISS.done.saved.items) || {}, ov = MISS.done.ov || {};
+  return MISS.rows.map(r => { const o = ov[r.code] || {}; return { ...r, sup: o.sup || r.sup, sd: o.sup && o.sup !== r.sup ? null : r.sd, need: o.need != null ? o.need : r.need }; })
+    .filter(r => !t[r.code] && !sv[r.code] && r.need > 0);
+}
+// حالته النهارده (بتتحسب بس وانت فاتح طلبية النهارده)
+function todayOf(code) {
+  if (DATE !== LATEST) return null;
+  const r = ROWS.find(x => x.code === code);
+  return { r, done: !!DONE[code] };
+}
+function missedGroups(list) {
+  const g = {}; list.forEach(r => (g[r.sup] ||= []).push(r));
+  return Object.keys(g).sort((a, b) => (a === 'مورد مش محدد') - (b === 'مورد مش محدد') || g[b].length - g[a].length)
+    .map(s => [s, g[s].sort((a, b) => !!b.oos - !!a.oos || b.need - a.need || a.name.localeCompare(b.name))]);
+}
+function missedHtml() {
+  const list = missedRows(), day = MISS.date.split('-').reverse().join('/');
+  return `<div class="banner mkb">📋 <b>أصناف ظهرت في طلبية ${esc(day)} ومتطلبتش</b> — ${list.length} صنف من ${MISS.rows.length}. محدش علّم عليها «تم الطلب» ولا دخلت في «حفظ الطلبية».</div>
+    ${list.length ? `<div class="msact"><button class="xbtn" id="msxl">📥 تصدير إكسل</button><button class="xbtn" id="mscp">📋 نسخ القايمة كلها</button></div>` : ''}
+    ${missedGroups(list).map(([s, l], i) => `<div class="grp"><div class="msh" style="background:${GRP_COLORS[i % GRP_COLORS.length]}">🏷️ ${esc(s)} — ${l.length} صنف</div>${l.map(r => {
+      const T = todayOf(r.code), x = (T && T.r) || r;
+      const now = !T ? '' : T.done ? '<br><span class="by">✔ اتطلب النهارده</span>'
+        : T.r ? `<br><span class="pend">لسه في طلبية النهارده — المطلوب ${T.r.need}</span>` : '<br><span class="kept">مش في طلبية النهارده</span>';
+      return `<div class="row mrow2"><div><div class="nm">${cpBtn(r.name)}${esc(r.name)}</div>${nxLine(x)}
+        <div class="mt"><span class="abc ${r.abc}">${r.abc}</span>كود ${r.code} · ${r.sheet === 'meds' ? 'أدوية' : 'مستلزمات وتجميل'} · الرصيد وقتها <span class="${r.oos ? 'oos' : ''}">${esc(r.stock)}</span>${lxText(x)}${now}</div></div>
+        <div class="need"><div class="v">${r.need}</div><div class="l">علبة</div></div></div>`;
+    }).join('')}</div>`).join('') || '<div class="banner">كل الأصناف اتطلبت 🎉</div>'}`;
+}
+async function missedXl() {
+  const list = missedRows();
+  if (!list.length) return;
+  try { await loadXlsx(); } catch (e) { toast(e.message); return; }
+  const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+  const head = ['المورد', 'الكود', 'الصنف', 'ABC', 'الرصيد وقتها', 'المطلوب (علب)', 'خصم المورد ده %', 'صلاحية آخر قطعة اتباعت', 'رصيد قريب الانتهاء', 'النهارده'];
+  SHEETS.forEach(([k, nm]) => {
+    const rows = missedGroups(list.filter(r => r.sheet === k)).flatMap(g => g[1]);
+    if (!rows.length) return;
+    const aoa = [[`أصناف لم تطلب — طلبية ${MISS.date.split('-').reverse().join('/')} — ${rows.length} صنف`], [], head, ...rows.map(r => {
+      const T = todayOf(r.code), x = (T && T.r) || r;
+      return [r.sup, r.code, r.name, r.abc, r.stock, r.need, r.sd ?? '', x.lx || '', nxText(x.nx),
+        !T ? '' : T.done ? 'اتطلب' : T.r ? `لسه مطلوب ${T.r.need}` : 'مش في الطلبية'];
+    })];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [18, 9, 40, 6, 12, 12, 14, 20, 22, 16].map(w => ({ wch: w }));
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: head.length - 1 } }];
+    XLSX.utils.book_append_sheet(wb, ws, nm.replace(/[^\u0600-\u06FF a-zA-Z]/g, '').trim().slice(0, 31));
+  });
+  XLSX.writeFile(wb, `أصناف_لم_تطلب_${MISS.date}.xlsx`);
+}
+const missedText = () => `أصناف لم تطلب — ${MISS.date.split('-').reverse().join('/')}\n` +
+  missedGroups(missedRows()).map(([s, l]) => `\n${s}:\n` + l.map(r => `${r.name} × ${r.need}`).join('\n')).join('\n');
+
 function row(r) {
   const D = DONE[r.code], R = recvOf(r), qq = n => String(Math.round(n * 100) / 100);
   const rc = !R ? '' : `<br><span class="rc ${R.st}">${R.st === 'extra' ? '📦 وصل من غير علامة' : RC[R.st]}${R.q > 0 ? ` — ${qq(R.q)}${R.need ? ' من ' + R.need : ''} من ${esc(R.sups.join('، '))}` : ''}</span>`
     + (R.gain == null ? '' : ` <span class="rc ${R.gain >= 0 ? 'ok' : 'none'}">خصم ${P(R.bd)}% بدل ${P(R.sd)}% (${R.gain >= 0 ? '+' : '−'}${N(Math.abs(R.gain))} ج)</span>`);
   return `<div class="row ${D ? 'ok' : ''} ${LASTTICK === String(r.code) ? 'just' : ''}">
     <button class="chk ${D ? 'on' : ''} ${LASTTICK === String(r.code) ? 'pop' : ''}" data-code="${r.code}" ${canEdit() ? '' : 'disabled'} aria-label="تم الطلب">${D ? '✓' : ''}</button>
-    <div><div class="nm">${esc(r.name)}</div>${rareLine(r)}${looseLine(r)}
-      <div class="mt"><span class="abc ${r.abc}">${r.abc}</span>كود ${r.code} · الرصيد <span class="${r.oos ? 'oos' : ''}">${esc(r.stock)}</span>
+    <div><div class="nm">${cpBtn(r.name)}${esc(r.name)}</div>${nxLine(r)}${rareLine(r)}${looseLine(r)}
+      <div class="mt"><span class="abc ${r.abc}">${r.abc}</span>كود ${r.code} · الرصيد <span class="${r.oos ? 'oos' : ''}">${esc(r.stock)}</span>${lxText(r)}
         ${r.sup === r._s0 ? ` · خصم المورد ده <b class="sd">${P(r.sd)}%</b>` : ` · <span class="chg">🔄 اتطلب من ${esc(r.sup)} بدل ${esc(r._s0)} (خصمه كان ${P(r.sd)}%)</span>`}
         ${canEdit() ? (SPOPEN === r.code ? supSelect(r) : ` <button class="spb" data-sp="${r.code}">🔄 غيّر المورد</button>`) : ''}
         ${r.lsup ? `<br>آخر شرا ${esc(r.last)} من <span class="${r.gap != null ? 'yel' : ''}">${esc(r.lsup)} ${P(r.ld)}%</span>${r.gap != null ? ` <span class="yel">أقل بـ ${P(r.gap)}</span>` : ''}` : ''}
@@ -644,9 +751,9 @@ function sibLine(sb) {
 function hit(x) {
   const cls = x.w.startsWith('🛒') ? 'go' : x.o ? 'out' : '';
   const D = DONE[x.c];
-  return `<div class="hit"><div class="nm">${esc(x.n)}</div>
+  return `<div class="hit"><div class="nm">${cpBtn(x.n)}${esc(x.n)}</div>${nxLine(x)}
     <div class="mt">${x.a !== '-' ? `<span class="abc ${x.a}">${x.a}</span>` : ''}كود ${x.c}${x.k ? ' · ' + esc(x.k) : ''} · ${x.sh === 'supply' ? 'مستلزمات وتجميل' : 'أدوية'}
-      <br>الرصيد <span class="${x.o ? 'oos' : ''}">${esc(x.st)}</span>${x.cv != null ? ` · يكفي <span class="cv">${x.cv} يوم</span>` : ''}${x.m ? ` · بيتباع ~${P(x.m)} علبة/شهر` : ''}${x.se ? ' · <span class="sea">☀️ صيفي</span>' : ''}
+      <br>الرصيد <span class="${x.o ? 'oos' : ''}">${esc(x.st)}</span>${x.cv != null ? ` · يكفي <span class="cv">${x.cv} يوم</span>` : ''}${x.m ? ` · بيتباع ~${P(x.m)} علبة/شهر` : ''}${x.se ? ' · <span class="sea">☀️ صيفي</span>' : ''}${lxText(x)}
       <br>أحسن مورد: <b>${esc(x.s)}</b>${x.sd != null ? ` <b class="sd">${P(x.sd)}%</b>` : ''}
       ${x.ls ? `<br>آخر شرا ${esc(x.l)} من ${esc(x.ls)}${x.ld != null ? ' ' + P(x.ld) + '%' : ''}` : '<br>مفيش شرا آخر سنة'}
       ${sibLine(x.sb)}
@@ -654,7 +761,7 @@ function hit(x) {
 }
 function mountSearch(box) {
   srchCss();
-  box.className = 'srch';
+  box.className = 'srch'; bindCopy(box);
   box.innerHTML = `<div class="sbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input id="oq" type="search" placeholder="دوّر على صنف بالاسم أو الكود" autocomplete="off" aria-label="بحث بالصنف"></div><div class="sres" id="oqr"></div>`;
   const q = $('#oq', box), res = $('#oqr', box);
@@ -686,6 +793,7 @@ export async function mountOrder(root, role, who) {
     LATEST = L.data().date; LATEST_AT = (L.data().at || '') + (L.data().ver ? ' · نسخة ' + L.data().ver : '');
     if (!(await loadDate(LATEST))) ROWS = [];
     watchRefresh();
+    loadMissed().then(() => render()).catch(() => {});
     try {                                               // نواقص السوق — لو مش موجودة لسه التبويب مبيظهرش
       const m = await getDoc(doc(DB, 'orders', 'market'));
       MARKET = m.exists() ? JSON.parse(m.data().d || '[]') : [];
@@ -699,8 +807,8 @@ export async function mountOrder(root, role, who) {
 }
 
 // تجربة محلية (_crmtest/order.html) — من غير Firebase
-export function mountOrderLocal(root, rows, role = 'admin', recv = null, cat = null, market = null) {
-  MARKET = market || []; MDONE = {};
+export function mountOrderLocal(root, rows, role = 'admin', recv = null, cat = null, market = null, miss = null) {
+  MARKET = market || []; MDONE = {}; MISS = miss;
   LOCAL = true; ROLE = role; WHO = 'تجربة'; ROWS = rows; DATE = LATEST = '2026-10-23'; AT = '14:05'; DONE = {}; SAVED = null; OV = {}; applyOV();
   RECV = recv; RECV_TO = '2026-10-24 06:00'; css(); root.id = 'ordRoot';
   root.innerHTML = '<div></div><div></div>';

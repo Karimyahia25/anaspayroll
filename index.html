@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-11-E</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-12-A</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -976,7 +976,7 @@ async function renderBuyer(){
   await buyerBody();
 }
 async function buyerBody(){
-  try { const o = await import('./sections/order.js?v=25'); await o.mountOrder($('orderRoot'), 'buyer'); } catch (e) {}
+  try { const o = await import('./sections/order.js?v=26'); await o.mountOrder($('orderRoot'), 'buyer'); } catch (e) {}
   try { const m = await import('./sections/inventory.js?v=27'); await m.mountBuyer($('buyerRoot')); }
   catch (e) { $('buyerRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل الشاشة: ${esc(e.code || e.message)}</div>`; }
 }
@@ -2913,7 +2913,7 @@ async function openDelivery(root, role){
 let ORD_ON = false;
 async function openOrder(){
   if (ORD_ON) return; ORD_ON = true;
-  try { const m = await import('./sections/order.js?v=25'); await m.mountOrder($('orderRoot'), ROLE); }
+  try { const m = await import('./sections/order.js?v=26'); await m.mountOrder($('orderRoot'), ROLE); }
   catch (e) { ORD_ON = false; $('orderRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل الطلبية: ${esc(e.code || e.message)}</div>`; }
 }
 
