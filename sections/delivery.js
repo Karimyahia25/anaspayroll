@@ -592,7 +592,7 @@ function liveHtml(act) {
     <div class="lhead"><div><h2 style="display:inline">الأوردرات النشطة حالياً</h2><span class="pill">${act.length - needN} جاري توصيلها</span>${needN ? `<span class="pill am" data-goneed style="cursor:pointer">🧾 ${needN} محتاج مندوب ↓</span>` : ''}${lateN ? `<span class="pill red">⚠ ${lateN} عدّى 30 دقيقة من الفاتورة</span>` : ''}</div>
       <span>${ROLE === 'cashier' ? `<button class="sndb ${NEED_MUTE ? 'off' : ''}" data-mutend>${needMuteLbl()}</button> ` : ''}<button class="sndb ${ST.mute ? 'off' : ''}" data-mute>${muteLbl()}</button>${isAdm() ? ` <button class="sndb ${TRK.enabled ? '' : 'off'}" data-trk title="لما يتوقف: المندوب بيسلّم من غير ما يتسجل مكانه">${TRK.enabled ? '📍 موقع التسليم شغال — إيقاف' : '📍 موقع التسليم متوقف — تشغيل'}</button> <button class="sndb ${LIVE.enabled ? '' : 'off'}" data-live title="تشغيل/إيقاف التتبع المباشر لكل المناديب">${LIVE.enabled ? '🛰 التتبع المباشر شغال — إيقاف' : '🛰 التتبع المباشر متوقف — تشغيل'}</button>` : ''}</span></div>
     <div class="split">
-      <div class="pane need" id="needSec"><h3><span>🧾 مستنية تأكيد المندوب (${needN})</span></h3>
+      <div class="pane need" id="needSec"><h3><span>🧾 مستنية تأكيد المندوب (${needN})</span>${canWrite() && closedNoDrv().length ? `<button type="button" class="ghost sm" style="color:#b91c1c" data-rmclosed>🗑 حذف المقفول في السيستم (${closedNoDrv().length})</button>` : ''}</h3>
         ${needN ? `<div class="stack">${needCards.join('')}</div>` : '<div class="empty">مفيش أوردرات مستنية</div>'}</div>
       <div class="pane"><h3><span>🛵 جاري توصيلها (${outCards.length})</span></h3>
         ${outGroups(act, cardArr) || '<div class="empty">مفيش أوردر جاري توصيله دلوقتي</div>'}</div>
@@ -834,6 +834,7 @@ function bind() {
   const mb2 = $('[data-mback2]', ROOT); if (mb2) mb2.onclick = e => { if (e.target === mb2) closeComm(); };
   const cc = $('[data-closecomm]', ROOT); if (cc) cc.onclick = closeComm;
   ROOT.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => remove(b.dataset.rm));
+  ROOT.querySelectorAll('[data-rmclosed]').forEach(b => b.onclick = removeClosed);
   ROOT.querySelectorAll('[data-brn]').forEach(b => b.onclick = () => branchOrder(b.dataset.brn));
   ROOT.querySelectorAll('[data-adddrv]').forEach(b => b.onclick = addDrv);
   ROOT.querySelectorAll('[data-deldrv2]').forEach(b => b.onclick = () => { const sel = ROOT.querySelector(`[data-asd="${b.dataset.deldrv2}"]`); delDrvName(sel ? sel.value : ''); });
@@ -903,6 +904,20 @@ ${o.customerName || 'عميل'} (${M(o.orderValue)})`)) return;
     HIST = HIST.filter(x => x.id !== id); HC.forEach(c => { c.rows = c.rows.filter(x => x.id !== id); });
     toast('اتشال — خصم عميل ✔'); render();
   } catch (e) { toast('مقدرتش: ' + (e.code || e.message)); }
+}
+// (12/12، طلبه) حذف جماعي: الأوردرات اللي اتقفلت في فارما فلاي (posEndTime) ومحدش أكّد لها مندوب — كل واحد بيتسجل في deliv_log بنسخة كاملة زي الحذف العادي
+const closedNoDrv = () => active().filter(o => !o.driverName && o.posEndTime);
+async function removeClosed() {
+  const list = closedNoDrv(); if (!list.length) return;
+  const sum = list.reduce((s, o) => s + (o.orderValue || 0), 0), msg = `حذف ${list.length} أوردر اتقفلوا في السيستم من غير مندوب (${M(sum)})`;
+  let who = 'admin';
+  if (!isAdm()) { who = await askWho(msg); if (!who) return; }
+  else if (!confirm(`${msg}؟\nمش هيدخلوا في عمولة ولا إحصائيات أي مندوب، والحذف نهائي (بتتحفظ نسخة في سجل التغييرات).`)) return;
+  let ok = 0;
+  for (const o of list) {
+    try { await logAct('delete', o, { who, d: { bulk: 'closed-no-driver' } }); await deleteDoc(doc(DB, 'deliv_orders', o.id)); ok++; } catch (e) { }
+  }
+  trashSound(); toast(ok === list.length ? `اتمسح ${ok} ✔` : `اتمسح ${ok} من ${list.length} — الباقي مقدرتش (حدّث الصفحة وجرّب تاني)`); render();
 }
 async function remove(id) {
   const o = findOrder(id); if (!o) return;
