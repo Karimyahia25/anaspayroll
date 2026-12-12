@@ -76,8 +76,9 @@ async function loadHold() {              // crm/wa_hold: مجموعة المقا
 async function recentSent() {            // {كود: وقت آخر تذكير} آخر GAP_DAYS يوم — من سجل الـ Worker
   if (!ls.get(KEY_LS)) return {};
   try {
-    const { events } = await api('/events?limit=300'); const m = {}, lim = Date.now() - GAP_DAYS * 86400e3;
-    for (const e of events) if (e.dir === 'out' && e.t > lim && !TEST_TO.has(e.to) && e.code && e.kind !== 'intro') m[String(e.code)] = Math.max(m[String(e.code)] || 0, e.t);
+    const { events } = await api('/events?limit=3000'); const m = {}, lim = Date.now() - GAP_DAYS * 86400e3;
+    const lost = new Set(events.filter(e => e.dir === 'st' && e.status === 'failed' && ![131026, 131050, 131049, 130472].includes(e.ecode)).map(e => e.id));   // (12/12) اللي موصلتش مش «اتبعتله»
+    for (const e of events) if (e.dir === 'out' && !lost.has(e.id) && e.t > lim && !TEST_TO.has(e.to) && e.code && e.kind !== 'intro') m[String(e.code)] = Math.max(m[String(e.code)] || 0, e.t);
     return m;
   } catch { return {}; }
 }
