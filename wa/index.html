@@ -33,6 +33,11 @@ input.f{width:100%;font:inherit;font-size:17px;padding:12px;border:1px solid #cb
 #push button{min-height:44px;border:0;border-radius:12px;padding:0 14px;font:inherit;font-weight:700;cursor:pointer;background:var(--green);color:#fff}
 #push button.alt{background:#e2e8f0;color:#0f172a}
 button{font-family:inherit}
+#alarm{position:fixed;inset:0;z-index:999;background:rgba(192,57,43,.96);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
+#alarm b{font-size:30px}#alarm .ic{font-size:76px;animation:ring .8s infinite}
+#alarm button{min-height:64px;min-width:240px;border:0;border-radius:18px;background:#fff;color:var(--red);font-size:22px;font-weight:800;cursor:pointer}
+@keyframes ring{0%,100%{transform:rotate(-14deg)}50%{transform:rotate(14deg)}}
+@media (prefers-reduced-motion:reduce){#alarm .ic{animation:none}}
 </style>
 </head>
 <body>
@@ -49,9 +54,12 @@ button{font-family:inherit}
     </div>
   </div>
 
+  <div id="alarm" class="hide" role="alertdialog"><div class="ic">🔔</div><b>رد جديد من عميل!</b><span>التنبيه هيفضل يرن لحد ما تدوس</span><button id="alOk">شوف الرد</button></div>
+
   <div id="app" class="hide">
     <div class="top"><div><h1>💬 ردود واتساب</h1><small>صيدلية د. أنس نحيلة</small></div><button class="ghost" id="out">خروج</button></div>
     <div id="push"></div>
+    <div style="margin-bottom:10px"><button class="ghost" id="alTest">🚨 جرّب صوت التنبيه</button></div>
     <div id="waRoot"></div>
   </div>
 </div>
@@ -128,9 +136,33 @@ async function pushUi() {
   };
 }
 
+/* ---------- (12/12) التنبيه القوي والتطبيق مفتوح: شاشة حمرا + صوت بيتكرر + هزاز لحد ما حد يدوس ---------- */
+let AC = null, ALARM = null, LAST = 0, POLL = null;
+const unlock = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch { } };
+addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);   // المتصفح مبيسمحش بالصوت قبل أول دوسة
+function siren() {
+  if (navigator.vibrate) navigator.vibrate([500, 150, 500, 150, 500]);
+  if (!AC) return;
+  for (let i = 0; i < 6; i++) { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + i * .28; o.type = 'square'; o.frequency.value = i % 2 ? 1320 : 880; g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + .25); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + .26); }
+}
+function alarmOn() { if (ALARM) return; $('alarm').classList.remove('hide'); siren(); ALARM = setInterval(siren, 4000); document.title = '🔴 رد جديد!'; }
+function alarmOff() { clearInterval(ALARM); ALARM = null; if (navigator.vibrate) navigator.vibrate(0); $('alarm').classList.add('hide'); document.title = 'ردود واتساب — صيدلية د. أنس نحيلة'; }
+$('alOk').onclick = () => { alarmOff(); document.querySelector('#waRoot button[data-t="inbox"]')?.click(); };
+$('alTest').onclick = () => { unlock(); alarmOn(); };
+async function poll() {                                             // احتياطي: لو الإشعار ما وصلش (متقفل على الجهاز) بنسأل السيرفر كل 30 ثانية
+  try {
+    if (!ls.get(KEY_LS)) return;
+    const r = await fetch(WORKER + '/inbox', { headers: { 'x-key': ls.get(KEY_LS) } }); if (!r.ok) return;
+    const last = (await r.json()).last || 0;
+    if (LAST && last > LAST) { window.dispatchEvent(new Event('wa-inbox-new')); alarmOn(); }
+    LAST = Math.max(LAST, last || 1);
+  } catch { }
+}
+
 let MOUNTED = false;
 onAuthStateChanged(auth, async user => {
   if (!user) {
+    clearInterval(POLL); POLL = null; LAST = 0; alarmOff();
     const was = MOUNTED; MOUNTED = false; $('p').value = ''; show('login');
     // (11/12) تشخيص «بيطلع بره»: لو كان داخل وبقى مش داخل من غير ما يدوس خروج، نكتب ده على الشاشة
     if (was && !$('le').textContent) $('le').textContent = 'اتسجل خروج تلقائياً الساعة ' + new Date().toLocaleTimeString('ar-EG') + ' — ابعت الرسالة دي للدعم';
@@ -158,12 +190,13 @@ onAuthStateChanged(auth, async user => {
     await m.mountWhatsApp($('waRoot'), STAFF ? { startTab: 'inbox', mode: 'staff', keyLs: 'wa_staff_key', appName: 'wa' } : { startTab: 'inbox', appName: 'wa' });
   } catch (e) { $('waRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل الشاشة: ${esc(e.code || e.message)}</div>`; }
   pushUi().catch(() => { });
+  if (!POLL) { poll(); POLL = setInterval(poll, 30000); }
 });
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
   navigator.serviceWorker.addEventListener('message', e => {                 // push وصل والتطبيق مفتوح ← الصندوق يتحدّث؛ دوسة على الإشعار ← يفتح الصندوق
-    if (e.data?.type === 'wa-inbox-new') window.dispatchEvent(new Event('wa-inbox-new'));
+    if (e.data?.type === 'wa-inbox-new') { window.dispatchEvent(new Event('wa-inbox-new')); if (MOUNTED) { alarmOn(); poll(); } }
     if (e.data?.type === 'wa-open-inbox') document.querySelector('#waRoot button[data-t="inbox"]')?.click();
   });
 }

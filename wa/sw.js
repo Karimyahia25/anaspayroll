@@ -11,8 +11,8 @@ self.addEventListener('push', e => {
   e.waitUntil((async () => {
     await self.registration.showNotification('💬 رد جديد على واتساب الصيدلية', {
       body: 'عميل رد عليكم — افتح التطبيق وشوف مين',
-      icon: 'icons/wa-192.png', badge: 'icons/wa-192.png', tag: 'wa-inbox', renotify: true, lang: 'ar', dir: 'rtl',
-      vibrate: [180, 80, 180], data: { url: './' },
+      icon: 'icons/wa-192.png', badge: 'icons/wa-192.png', tag: 'wa-inbox', renotify: true, requireInteraction: true, silent: false, lang: 'ar', dir: 'rtl',
+      vibrate: [600, 200, 600, 200, 600, 200, 900], data: { url: './' },
     });
     // لو التطبيق مفتوح: يحدّث الصندوق لوحده
     const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
