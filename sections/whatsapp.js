@@ -271,8 +271,8 @@ async function stats() {
                 UNKNOWN: ['⚪', 'لسه بتتحسب (بعد أول رسايل)'] };
     const q = h ? (Q[h.quality] || ['⚪', h.quality]) : ['⚪', 'مقدرتش أجيب الجودة'];
     el.innerHTML = `<span class="pill" title="جودة الرقم عند ميتا">${q[0]} ${q[1]}</span>
-      <span class="pill">النهارده <b>${s.sent}</b> من ${s.max}</span><span class="pill">الشهر <b>${s.month}</b> ≈ ${N(s.month * 3.2)} ج</span>`;
-    ST.left = Math.max(0, (s.max || 30) - s.sent);
+      <span class="pill">النهارده <b>${s.sent}</b> من ${s.max}</span>${s.remMax != null ? `<span class="pill">تذكيرات <b>${s.rem}</b> من ${s.remMax}</span>` : ''}<span class="pill">الشهر <b>${s.month}</b> ≈ ${N(s.month * 3.2)} ج</span>`;
+    ST.left = Math.max(0, Math.min((s.max || 30) - s.sent, s.remMax != null ? s.remMax - s.rem : Infinity));
   } catch (e) { el.innerHTML = `<span class="pill">⚠️ ${esc(e.message)}</span>`; }
 }
 
