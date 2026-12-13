@@ -576,10 +576,10 @@ async function renderEvents(body) {
   const st = {};
   for (const e of events) if (e.dir === 'st') { const rank = { sent: 1, delivered: 2, read: 3, failed: 9 }; if (!st[e.id] || rank[e.status] > rank[st[e.id].status]) st[e.id] = e; }
   const tm = t => new Date(t).toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const KIND = { stop: '🛑 وقف التذكير', start: '🔔 رجّع التذكير', other: '💬 رد' };
+  const KIND = { stop: '🛑 وقف التذكير', start: '🔔 رجّع التذكير', other: '💬 رد', thanks: '🙏 شكر' };
   const ST_AR = { sent: '✓ اتبعت', delivered: '✓✓ وصلت', read: '👁️ اتقرت', failed: '⚠️ موصلتش' };
   const rows = events.filter(e => e.dir !== 'st');
-  const replies = rows.filter(e => e.dir === 'in' && !isReact(e)).length, sent = rows.filter(e => e.dir === 'out' && !TEST_TO.has(e.to) && e.kind !== 'intro' && e.kind !== 'reply');   // تجارب د. يحيى على رقمه مش بتتحسب
+  const replies = rows.filter(e => e.dir === 'in' && !isReact(e)).length, sent = rows.filter(e => e.dir === 'out' && !TEST_TO.has(e.to) && e.kind !== 'intro' && e.kind !== 'reply' && e.kind !== 'auto');   // تجارب د. يحيى على رقمه مش بتتحسب
   const read = sent.filter(e => st[e.id] && st[e.id].status === 'read').length;
   // اشترى بعد التذكير؟ فاتورة لنفس العميل من يوم الإرسال لحد ROI_DAYS يوم بعده (من crm/visits — بتتحدّث كل يوم الصبح)
   const day = cairoDay;
@@ -628,7 +628,8 @@ async function renderEvents(body) {
     دوسة «جهزوا طلبي» بتفتح واتساب 012 والأصناف مكتوبة في رسالة العميل — بتوصل الفريق هناك ومش بتظهر هنا. والردود الكتابية على الرقم ده بتتبلّغ لجروب الفرع كمان.</p>${roi}
     ${reactLine}
     ${rows.map(e => isReact(e) ? reactRow(e) : e.dir === 'in'
-      ? `<div class="ev"><div class="t">${tm(e.t)}</div><div><b>${KIND[e.kind] || '💬'}</b> من ${esc(who(e.from))}${e.text && e.kind === 'other' ? `<div class="sub">«${esc(e.text)}»</div>` : ''}</div></div>`
+      ? `<div class="ev"><div class="t">${tm(e.t)}</div><div><b>${KIND[e.kind] || '💬'}</b> من ${esc(who(e.from))}${e.text && (e.kind === 'other' || e.kind === 'thanks') ? `<div class="sub">«${esc(e.text)}»</div>` : ''}</div></div>`
+      : e.kind === 'auto' ? `<div class="ev"><div class="t">${tm(e.t)}</div><div>🤖 رد أوتوماتيك على ${esc(who(e.to))}<div class="sub">«${esc(e.text || '')}»</div></div></div>`
       : e.kind === 'reply' ? `<div class="ev"><div class="t">${tm(e.t)}</div><div>↩️ رديت على ${esc(who(e.to))}<div class="sub">«${esc(e.text || '')}»</div></div></div>`
       : `<div class="ev"><div class="t">${tm(e.t)}</div><div>📤 تذكير لـ ${esc(who(e.to))} «${esc(e.name)}» — ${esc(ST_AR[st[e.id] && st[e.id].status] || '✓ اتبعت')}${st[e.id] && (st[e.id].err || st[e.id].ecode) ? ` (${esc(ECODE[st[e.id].ecode] || st[e.id].err)})` : ''}${bought[e.id || e.t] ? ` · <b style="color:#0B6E66">🛒 اشترى بـ ${N(bought[e.id || e.t])} ج</b>` : ''}</div></div>`).join('') || '<p class="sub">لسه مفيش حاجة.</p>'}`;
 }
@@ -711,17 +712,18 @@ async function negReactNumbers() {                  // أرقام العملاء
 function buildThreads(events, done) {
   const m = new Map();
   for (const e of events) {
-    const n = e.dir === 'in' ? e.from : (e.dir === 'out' && e.kind === 'reply' ? e.to : null);
+    const n = e.dir === 'in' ? e.from : (e.dir === 'out' && (e.kind === 'reply' || e.kind === 'auto') ? e.to : null);
     if (!n || TEST_TO.has(n)) continue;
-    if (e.dir === 'in' && (e.kind !== 'other' || e.type === 'reaction')) continue;   // «وقف/اشتراك» والتفاعلات بالإيموجي مش محتاجين رد
-    let t = m.get(n); if (!t) m.set(n, t = { n, ins: [], outs: [], lastIn: 0, lastReply: 0 });
-    if (e.dir === 'in') { t.ins.push(e); t.lastIn = Math.max(t.lastIn, e.t); } else { t.outs.push(e); t.lastReply = Math.max(t.lastReply, e.t); }
+    if (e.dir === 'in' && ((e.kind !== 'other' && e.kind !== 'thanks') || e.type === 'reaction')) continue;   // «وقف/اشتراك» والتفاعلات بالإيموجي مش محتاجين رد
+    let t = m.get(n); if (!t) m.set(n, t = { n, ins: [], outs: [], autos: [], lastIn: 0, lastAsk: 0, lastReply: 0 });
+    if (e.dir === 'in') { t.ins.push(e); t.lastIn = Math.max(t.lastIn, e.t); if (e.kind !== 'thanks') t.lastAsk = Math.max(t.lastAsk, e.t); } else if (e.kind === 'auto') { t.autos.push(e); } else { t.outs.push(e); t.lastReply = Math.max(t.lastReply, e.t); }
   }
   const out = [];
   for (const t of m.values()) {
     if (!t.lastIn) continue;                                    // رديت بس من غير رسالة منه في الـ 300 حدث الأخيرين
     t.ins.sort((a, b) => a.t - b.t); t.outs.sort((a, b) => a.t - b.t);
-    t.answered = t.lastIn <= Math.max(t.lastReply, done[t.n] || 0);
+    t.answered = t.lastAsk <= Math.max(t.lastReply, done[t.n] || 0);   // الشكر والرد الأوتوماتيك مبيغيّروش حالة «مستني رد»
+    t.autos.sort((a, b) => a.t - b.t);
     out.push(t);
   }
   return out.sort((a, b) => b.lastIn - a.lastIn);
@@ -800,7 +802,7 @@ async function renderInbox(body) {
       return `<div class="wrow${t.answered ? '' : ' sel'}" data-n="${t.n}" style="display:block">
         <div class="wname">${esc(nm || ph)} ${nm ? `<span class="sub">· ${ph}</span>` : '<span class="tag">مش مسجل عندنا</span>'} ${t.answered ? '<span class="tag">اتردّ عليه ✅</span>' : ''}</div>
         ${reLine(t.ins[t.ins.length - 1])}
-        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(msgLine).join('')}${t.outs.slice(-2).map(e => `<div>↩️ <span style="color:var(--muted)">${agoTxt(e.t)}:</span> ${e.by === 'staff' ? 'رد موظف' : 'رديت'} «${esc(e.text || '')}»</div>`).join('')}</div>
+        <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(msgLine).join('')}${t.autos.slice(-2).map(e => `<div>🤖 <span style="color:var(--muted)">${agoTxt(e.t)}:</span> رد أوتوماتيك «${esc(e.text || '')}»</div>`).join('')}${t.outs.slice(-2).map(e => `<div>↩️ <span style="color:var(--muted)">${agoTxt(e.t)}:</span> ${e.by === 'staff' ? 'رد موظف' : 'رديت'} «${esc(e.text || '')}»</div>`).join('')}</div>
         <div class="sub" style="font-size:12px;margin-top:2px">${hist(t.n)}</div>
         <div class="sub" style="margin:6px 0">${open ? `🟢 نافذة الرد مفتوحة (باقي ~${left >= 1 ? Math.floor(left) + ' ساعة' : Math.max(1, Math.round(left * 60)) + ' دقيقة'})` : '🔴 خارج الـ 24 ساعة — الرد من الرقم الرسمي مش متاح'}</div>
         ${open ? `<div class="wact" style="margin:0 0 6px">${CANNED.map((c, i) => `<button type="button" class="wbtn" style="min-height:34px;font-size:12px" data-canned="${i}" data-for="${t.n}">${esc(c.length > 22 ? c.slice(0, 22) + '…' : c)}</button>`).join('')}</div>` : ''}
