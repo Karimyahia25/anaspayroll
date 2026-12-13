@@ -117,7 +117,7 @@ async function load() {
 function render() {
   ROOT.innerHTML = `<div class="card pnl"><h2 style="margin:0">⚙ لوحة التحكم</h2>
     <p class="sub" style="margin:4px 0 10px">${adm() ? 'أي تغيير هنا بيتسجل في السجل تحت، وتقدر ترجّعه بدوسة.' : 'اطلاع بس — مدير الفرع هو اللي بيغيّر.'}</p>
-    <div class="secs"><button class="${SEC === 'feat' ? '' : 'ghost'}" data-sec="feat">🧩 الخواص</button><button class="${SEC === 'delivery' ? '' : 'ghost'}" data-sec="delivery">🛵 الدليفري</button><button class="${SEC === 'staff' ? '' : 'ghost'}" data-sec="staff">👥 الموظفين</button><button class="${SEC === 'cash' ? '' : 'ghost'}" data-sec="cash">💰 الخزنة</button><button class="${SEC === 'pay' ? '' : 'ghost'}" data-sec="pay">💵 المرتبات</button><button class="${SEC === 'server' ? '' : 'ghost'}" data-sec="server">🤖 السيرفر والبوت</button></div>
+    <div class="secs"><button class="${SEC === 'feat' ? '' : 'ghost'}" data-sec="feat">🧩 الخواص</button><button class="${SEC === 'delivery' ? '' : 'ghost'}" data-sec="delivery">🛵 الدليفري</button><button class="${SEC === 'staff' ? '' : 'ghost'}" data-sec="staff">👥 الموظفين</button><button class="${SEC === 'cash' ? '' : 'ghost'}" data-sec="cash">💰 الخزنة</button><button class="${SEC === 'pay' ? '' : 'ghost'}" data-sec="pay">💵 المرتبات</button><button class="${SEC === 'server' ? '' : 'ghost'}" data-sec="server">🤖 السيرفر والبوت</button>${adm() && BOT_URL ? `<button class="${SEC === 'bot' ? '' : 'ghost'}" data-sec="bot">📝 ردود البوت</button>` : ''}</div>
     <div id="pnlBody"></div></div>
   <div class="card pnl"><h2 style="margin:0 0 6px">🕘 السجل</h2>
     ${LOG.length ? `<div class="log">${LOG.map((x, i) => `<div class="it"><div><b>${esc(diffText(x))}</b><br>
@@ -137,7 +137,7 @@ function render() {
     else if (x.sec === 'server') await saveSrv((x.before && x.before.targets) || SRV_DEF.targets, 'رجوع');
     else await saveFeat(x.before || {}, 'رجوع');
   });
-  if (SEC === 'delivery') renderDel(); else if (SEC === 'staff') renderStaff(); else if (SEC === 'cash') renderCash(); else if (SEC === 'pay') renderPay(); else if (SEC === 'server') renderSrv(); else renderFeat();
+  if (SEC === 'delivery') renderDel(); else if (SEC === 'staff') renderStaff(); else if (SEC === 'cash') renderCash(); else if (SEC === 'pay') renderPay(); else if (SEC === 'server') renderSrv(); else if (SEC === 'bot' && adm() && BOT_URL) renderBot(); else renderFeat();
 }
 
 /* ---------- الخواص ---------- */
@@ -584,6 +584,42 @@ async function persist(fn, okMsg, sel) {
   } catch (e) {
     if (msg()) msg().innerHTML = `<span class="err">⚠ مااتحفظش: ${esc(e.code === 'permission-denied' ? 'قواعد Firebase الجديدة لسه متنشرتش' : (e.code || e.message))}</span>`;
   }
+}
+
+/* ---------- ردود البوت (13/12، طلبه) ----------
+   آخر 100 كومنت ورد بوت الكومنتات عليه (سيرفر Cloudflare، GET /cfg/replies). السيرفر مش بيعرف حساب Firebase،
+   فبيطلب مفتاح الأدمن مرة واحدة ويتحفظ على الجهاز ده بس (مش في الكود ولا Firestore) — نفس مفتاح anasnehila.com/admin */
+const BOT_URL = 'https://anas-comments.anasnehila.workers.dev';
+const BOT_KEY = 'cp_key';
+const lsG = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const lsS = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} };
+async function renderBot() {
+  const B = ROOT.querySelector('#pnlBody');
+  const askKey = (msg) => {
+    B.innerHTML = `<p class="sub">${msg || 'محتاج مفتاح الأدمن بتاع بوت الكومنتات مرة واحدة (نفس مفتاح anasnehila.com/admin). بيتحفظ على الجهاز ده بس.'}</p>
+      <div class="bar"><input id="botKey" type="password" autocomplete="off" placeholder="مفتاح الأدمن" style="flex:1;min-width:200px;min-height:44px">
+      <button id="botKeyOk">دخول</button></div>`;
+    B.querySelector('#botKeyOk').onclick = () => { const v = B.querySelector('#botKey').value.trim(); if (!v) return; lsS(BOT_KEY, v); renderBot(); };
+  };
+  if (!lsG(BOT_KEY)) return askKey();
+  B.innerHTML = '<p class="sub">⏳ بحمّل…</p>';
+  let j;
+  try {
+    const r = await fetch(BOT_URL + '/cfg/replies', { headers: { 'x-key': lsG(BOT_KEY) }, cache: 'no-store' });
+    if (r.status === 403) { lsS(BOT_KEY, ''); return askKey('⚠ المفتاح غلط — اكتبه تاني.'); }
+    j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || ('خطأ ' + r.status));
+  } catch (e) { B.innerHTML = `<p class="sub">⚠ مقدرتش أجيب السجل: ${esc(e.message)}</p><div class="bar"><button class="ghost" id="botRe">جرّب تاني</button></div>`; B.querySelector('#botRe').onclick = renderBot; return; }
+  const items = j.items || [];
+  B.innerHTML = `<p class="sub">آخر ${items.length} كومنت (آخر 14 يوم). لو لقيت رد غلط ابعت صورة السطر.</p>
+    <div class="log">${items.length ? items.map(x => `<div class="it"><div><b>«${esc(x.q)}»</b><br>${esc(x.a || 'مفيش رد خاص')}<br>
+      <span class="sub">${esc(new Date(x.at).toLocaleString('ar-EG'))} · ${esc(x.n || '')} · ${esc(x.r || '')}</span></div>
+      <button class="sm ghost" data-fb="https://www.facebook.com/${encodeURIComponent(x.p)}?comment_id=${encodeURIComponent(x.c)}">الكومنت</button></div>`).join('')
+      : '<p class="sub">لسه مفيش كومنتات من ساعة ما السجل اتشغّل.</p>'}</div>
+    <div class="bar"><button class="ghost" id="botRe">تحديث</button><button class="ghost" id="botOut">انسى المفتاح على الجهاز ده</button></div>`;
+  B.querySelectorAll('[data-fb]').forEach(x => x.onclick = () => window.open(x.dataset.fb, '_blank', 'noopener'));
+  B.querySelector('#botRe').onclick = renderBot;
+  B.querySelector('#botOut').onclick = () => { lsS(BOT_KEY, ''); renderBot(); };
 }
 
 export async function mountPanel(root, role, def, helpers) {

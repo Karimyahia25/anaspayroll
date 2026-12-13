@@ -2657,7 +2657,7 @@ async function openWizard(){
 let PNL_ON = false;
 async function openPanel(){
   if (PNL_ON) return; PNL_ON = true;
-  try { const m = await import('./sections/panel.js?v=6'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF, { emailFor, defPass, DOMAIN }); }
+  try { const m = await import('./sections/panel.js?v=7'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF, { emailFor, defPass, DOMAIN }); }
   catch (e) { PNL_ON = false; $('panelRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل لوحة التحكم: ${esc(e.code || e.message)}</div></div>`; }
 }
 
