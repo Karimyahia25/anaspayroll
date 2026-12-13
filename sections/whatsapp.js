@@ -775,6 +775,9 @@ const CANNED = [
   'ممكن حضرتك تبعتلنا اسم الصنف أو صورة العلبة علشان نتأكد؟',
   'شكراً لتواصل حضرتك 💙 لو احتجت أي حاجة إحنا فاتحين 24 ساعة.',
 ];
+/* (13/12) «ده رد على إيه؟» — الـ Worker بيرجّع مع كل رسالة من عميل آخر رسالة قالب مننا قبلها (re) */
+const RE_AR = { welcome: '👋 رسالة الترحيب', feedback: '⭐ رسالة تقييم التوصيل', arrived: '📦 رسالة «الصنف وصل»', chronic: '🩺 تذكير المزمن', baby: '🍼 تذكير حفاضات/لبن', vitamins: '💊 تذكير الفيتامينات', once: '🆕 متابعة أول زيارة', intro: 'ℹ️ رسالة التعريف', '': '🔔 تذكير' };
+const reLine = e => e.re === undefined ? '' : `<div style="margin-top:4px;font-weight:700">📌 ${e.re ? `رد بعد ${RE_AR[e.re.kind] || 'رسالة مننا'} <span class="sub">(اتبعتتله ${agoTxt(e.re.t)})</span>` : 'كلّمنا من نفسه — مفيش رسالة مننا قبلها'}</div>`;
 async function renderInbox(body) {
   if (!ls.get(KEY_LS)) { body.innerHTML = '<div class="banner">حط مفتاح الإرسال الأول (فوق) علشان تشوف الردود.</div>'; return; }
   const [events, done, vis] = await Promise.all([getEvents(), loadDone(), loadVisits().catch(() => ({})), loadCust().catch(() => null)]);
@@ -796,6 +799,7 @@ async function renderInbox(body) {
       const greet = `السلام عليكم ${firstName(nm || '')} 👋\nمعاك صيدلية د/أنس نحيلة.`;
       return `<div class="wrow${t.answered ? '' : ' sel'}" data-n="${t.n}" style="display:block">
         <div class="wname">${esc(nm || ph)} ${nm ? `<span class="sub">· ${ph}</span>` : '<span class="tag">مش مسجل عندنا</span>'} ${t.answered ? '<span class="tag">اتردّ عليه ✅</span>' : ''}</div>
+        ${reLine(t.ins[t.ins.length - 1])}
         <div class="wsub" style="margin-top:4px">${t.ins.slice(-3).map(msgLine).join('')}${t.outs.slice(-2).map(e => `<div>↩️ <span style="color:var(--muted)">${agoTxt(e.t)}:</span> ${e.by === 'staff' ? 'رد موظف' : 'رديت'} «${esc(e.text || '')}»</div>`).join('')}</div>
         <div class="sub" style="font-size:12px;margin-top:2px">${hist(t.n)}</div>
         <div class="sub" style="margin:6px 0">${open ? `🟢 نافذة الرد مفتوحة (باقي ~${left >= 1 ? Math.floor(left) + ' ساعة' : Math.max(1, Math.round(left * 60)) + ' دقيقة'})` : '🔴 خارج الـ 24 ساعة — الرد من الرقم الرسمي مش متاح'}</div>
