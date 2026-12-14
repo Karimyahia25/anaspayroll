@@ -4,7 +4,7 @@
    الخطوة 3: الكتابة في «البصمة_اليومية» + الطلبات المعتمدة (sections/wbwrite.js) ← تحميل الإكسل ← يتفتح في Excel ويتحفظ ← يترفع عادي.
    المراجعة بتتحفظ على الجهاز (localStorage) علشان تكمّل بعدين. مفيش أي كتابة في Firebase هنا. */
 import { punchesFromGrid, empsFromGrid, convert } from "./punch.js?v=1";
-import { writePayroll } from "./wbwrite.js?v=1";
+import { writePayroll, newMonth } from "./wbwrite.js?v=2";
 
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LS = 'wiz_v1';
@@ -68,7 +68,11 @@ function renderStart() {
       <label id="lDev"><b>٢) ملف جهاز البصمة (.xls / .xlsx)</b><br><small class="sub">زي ما بيطلع من الجهاز — الشيت اللي فيه AC-No. و Time</small><input type="file" accept=".xls,.xlsx" id="fDev"><div class="sub" id="nDev"></div></label>
     </div>
     <div class="bar"><label>من <input type="date" id="wFrom"></label><label>إلى <input type="date" id="wTo"></label>
-      <button id="wGo" disabled>حوّل البصمة</button><span class="sub" id="wMsg"></span></div></div>`;
+      <button id="wGo" disabled>حوّل البصمة</button><span class="sub" id="wMsg"></span></div>
+    <details style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px"><summary style="cursor:pointer;min-height:44px;font-weight:700">🗓️ شهر جديد — جهّز إكسل الشهر من إكسل الشهر اللي فات</summary>
+      <p class="sub">الموظفين ومواعيدهم والقواعد بيفضلوا. البصمة والجزاءات والحوافز والمسحوبات والساعات المرحّلة والطلبات بتتفضى في النسخة الجديدة بس — ملفك القديم مش بيتلمس.</p>
+      <div class="bar"><input type="file" accept=".xlsx,.xlsm" id="nmFile" aria-label="إكسل الشهر اللي فات"><label>الشهر الجديد <input type="month" id="nmMonth"></label>
+        <button id="nmGo" disabled>اعمل ملف الشهر ⬇</button></div><div class="sub" id="nmMsg"></div></details></div>`;
   const q = s => ROOT.querySelector(s);
   if (q('#wResume')) q('#wResume').onclick = () => { S = old; renderReview(); };
   if (q('#wDrop')) q('#wDrop').onclick = () => { try { localStorage.removeItem(LS); } catch (e) { } renderStart(); };
@@ -89,6 +93,23 @@ function renderStart() {
       q('#nDev').textContent = `✔ ${f.name} — ${n} بصمة`; q('#lDev').classList.add('ok');
     } catch (x) { DEV = null; q('#nDev').textContent = '⚠ ' + (x.message || x); }
     ready(); };
+  const nmReady = () => { q('#nmGo').disabled = !(q('#nmFile').files[0] && q('#nmMonth').value); };
+  q('#nmFile').onchange = nmReady; q('#nmMonth').onchange = nmReady;
+  q('#nmGo').onclick = async () => {
+    const b = q('#nmGo'), ym = q('#nmMonth').value, msg = q('#nmMsg'); b.disabled = true; msg.textContent = 'بجهّز…';
+    try {
+      await loadJSZip();
+      const R = await newMonth(window.JSZip, await q('#nmFile').files[0].arrayBuffer(), ym);
+      if (R.sameMonth && !confirm('الملف ده أصلاً بتاع نفس الشهر — النسخة الجديدة هتطلع فاضية من البصمة والجزاءات. تكمّل؟')) { msg.textContent = ''; }
+      else {
+        const name = `نظام_المرتبات_${ym}.xlsx`, a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([R.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        msg.textContent = `✔ اتحمّل ${name} (من ${R.from} إلى ${R.to}). افتحه في Excel واحفظه (Ctrl+S)، واستخدمه هو من هنا ورايح.`;
+      }
+    } catch (x) { msg.textContent = '⚠ ' + (x.message || x); }
+    nmReady();
+  };
   ['#wFrom', '#wTo'].forEach(s => q(s).onchange = ready);
   q('#wGo').onclick = () => {
     const from = q('#wFrom').value, to = q('#wTo').value;

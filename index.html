@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-14-A</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-14-B</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -2651,7 +2651,7 @@ window.applyFeatures = (f) => {
 let WIZ_ON = false;
 async function openWizard(){
   if (WIZ_ON || !$('wizRoot')) return; WIZ_ON = true;
-  try { const m = await import('./sections/wizard.js?v=2'); await m.mountWizard($('wizRoot')); }
+  try { const m = await import('./sections/wizard.js?v=3'); await m.mountWizard($('wizRoot')); }
   catch (e) { WIZ_ON = false; $('wizRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل معالج المرتبات: ${esc(e.code || e.message)}</div></div>`; }
 }
 let PNL_ON = false;

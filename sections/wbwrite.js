@@ -67,6 +67,43 @@ function putCell(rowXml, ref, v) {
 }
 const rowsOf = xml => { const m = new Map(); for (const x of xml.matchAll(/<row r="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g)) m.set(+x[1], x); return m; };
 
+/* (14/12) شهر جديد: نفس وورك بوك الشهر اللي فات ← الموظفين والقواعد فاضلين، وخانات الشهر بتتفضى، والفترة = الشهر الجديد.
+   القيم المحسوبة القديمة بتتشال من كل الشيتات — علشان لو الملف اترفع من غير ما يتفتح في Excel مايطلعش أرقام الشهر اللي فات. */
+const MONTH_SHEETS = [ATT, 'الجزاءات', 'الحوافز', 'المسحوبات', 'ساعات_مرحلة', 'مرجع_من_البصمة', REQ, REV];
+export async function newMonth(JSZip, buf, ym) {
+  const zip = await JSZip.loadAsync(buf), P = await sheetPaths(zip), sst = await sharedStrings(zip);
+  for (const n of [ATT, GUIDE]) if (!P[n] || !zip.file(P[n])) throw new Error(`مش لاقي شيت «${n}» — ده مش إكسل المرتبات`);
+  const [y, m] = ym.split('-').map(Number), from = `${ym}-01`, to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  const guide = await zip.file(P[GUIDE]).async('string'), c3 = guide.match(cellRe('C3'));
+  const old = c3 ? cellVal(c3[0], sst) : '';
+  let cleared = 0;
+  for (const [name, path] of Object.entries(P)) {
+    if (!zip.file(path)) continue;
+    const wipe = MONTH_SHEETS.includes(name);
+    let x = await zip.file(path).async('string');
+    x = x.replace(/<c r="([A-Z]+)(\d+)"(?=[\s/>])[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g, (cell, col, row) => {
+      if (/<f[\s/>]/.test(cell)) return cell.replace(/^<c[^>]*>/, t => t.replace(/\st="[^"]*"/, '')).replace(/<v>[\s\S]*?<\/v>|<v\/>|<is>[\s\S]*?<\/is>/g, '');
+      if (!wipe || +row < FIRST || cell.endsWith('/>')) return cell;
+      cleared++;
+      const s = (cell.match(/^<c[^>]*\bs="(\d+)"/) || [])[1];
+      return cellXml(col + row, s, '');
+    });
+    if (name === GUIDE) x = x.replace(/<row r="(3|4)"[^>]*?>[\s\S]*?<\/row>/g, (row, n) => putCell(row, 'C' + n, serialOf(n === '3' ? from : to)));
+    zip.file(path, x);
+  }
+  await calcOnOpen(zip);
+  const data = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  return { data, from, to, cleared, sameMonth: typeof old === 'number' && ymdOf(old).slice(0, 7) === ym };
+}
+
+// Excel يحسب كله أول ما يتفتح
+async function calcOnOpen(zip) {
+  let wbx = await zip.file('xl/workbook.xml').async('string');
+  wbx = /<calcPr\b/.test(wbx) ? wbx.replace(/<calcPr\b([^>]*?)(\/?)>/, (m, at, sl) => `<calcPr${at.replace(/\sfullCalcOnLoad="[^"]*"/, '')} fullCalcOnLoad="1"${sl}>`)
+    : wbx.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
+  zip.file('xl/workbook.xml', wbx);
+}
+
 /* rows = صفوف المعالج بعد المراجعة {code,date,cin,cout,status,permit,note,notes[],extras[]}
    reqs = صفوف «تحميل الطلبات المعتمدة» [تاريخ، كود، اسم، نوع، ساعات، دقائق، أيام، سبب، رقم] (أو [] لو مش عايز)
    ← {data: Uint8Array, report: {written, kept, replaced, period, review: [[تاريخ،كود،اسم،نوع،مقدار،اللي اتعمل،تم/راجعه]]}} */
@@ -155,12 +192,7 @@ export async function writePayroll(JSZip, buf, { rows, from, to, reqs = [] }) {
   await fill(REQ, Q.map(q => [q.date ?? '', q.code ?? '', q.name, q.kind, q.hours, q.minutes, q.days, q.reason, q.id]), 0);
   await fill(REV, review.map(l => [l[0] ? serialOf(l[0]) : '', ...l.slice(1)]), 0);
 
-  // Excel يحسب كله أول ما يتفتح
-  let wbx = await zip.file('xl/workbook.xml').async('string');
-  wbx = /<calcPr\b/.test(wbx) ? wbx.replace(/<calcPr\b([^>]*?)(\/?)>/, (m, at, sl) => `<calcPr${at.replace(/\sfullCalcOnLoad="[^"]*"/, '')} fullCalcOnLoad="1"${sl}>`)
-    : wbx.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
-  zip.file('xl/workbook.xml', wbx);
-
+  await calcOnOpen(zip);
   const data = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
   return { data, report: { written: all.length, kept: kept.length, replaced, fresh: fresh.length, period: [p0 == null ? '' : ymdOf(p0), p1 == null ? '' : ymdOf(p1)], review } };
 }
