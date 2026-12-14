@@ -133,6 +133,7 @@ function render() {
     else if (x.sec === 'staff') await undoStaff(x);
     else if (x.sec === 'cash') await saveCash(x.before || window.CASH_DEF, 'رجوع');
     else if (x.sec === 'pay') await savePay(x.before || window.PAY_DEF, 'رجوع');
+    else if (x.sec === 'server' && x.after && x.after.order) await saveOrder((x.before && x.before.order) || ORD_DEF, 'رجوع');
     else if (x.sec === 'server' && x.after && x.after.sched) await saveSched((x.before && x.before.sched) || SCH_DEF, 'رجوع');
     else if (x.sec === 'server') await saveSrv((x.before && x.before.targets) || SRV_DEF.targets, 'رجوع');
     else await saveFeat(x.before || {}, 'رجوع');
@@ -425,8 +426,8 @@ function dayTarget(k, t) {   // نفس حساب السيرفر: daily_sales.targ
 }
 function renderSrv() {
   const B = ROOT.querySelector('#pnlBody');
-  B.innerHTML = '<div id="tgtBox"></div><div id="schBox"></div>';
-  renderTgt(); renderSched();
+  B.innerHTML = '<div id="tgtBox"></div><div id="ordBox"></div><div id="schBox"></div>';
+  renderTgt(); renderOrder(); renderSched();
 }
 function renderTgt(draft) {
   const B = ROOT.querySelector('#tgtBox'), T = draft || tgtNow(), now = thisMonth(), ro = adm() && !VERR;
@@ -521,7 +522,51 @@ function srvDiff(b, a) {
       : +bt[k].cash !== +at[k].cash || +bt[k].social !== +at[k].social ? `هدف ${mName(k)}: ${tx(bt[k])} ← ${tx(at[k])}` : '').filter(Boolean));
   }
   if ((b && b.sched) || (a && a.sched)) { const d = schedDiff(b && b.sched, a && a.sched); if (d) out.push(d); }
+  if ((b && b.order) || (a && a.order)) { const d = ordDiff(b && b.order, a && a.order); if (d) out.push(d); }
   return out.join(' · ') || 'من غير تغيير';
+}
+/* ---- الخطوة 3: قواعد الطلبية وحد نواقص العروض — order = {مفتاح: رقم} (نفس القيم في srvcfg.ORDER_DEF) ---- */
+const ORD_DEF = { a_show: 7, a_fill: 15, b_show: 7, b_fill: 10, low_limit: 5 };
+const ORD_F = [   // [المفتاح، العنوان، أقل، أكبر، الشرح]
+  ['a_show', 'فئة A: تظهر لما الرصيد يكفي أقل من (يوم)', 1, 60], ['a_fill', 'فئة A: نطلب لحد (يوم)', 1, 120],
+  ['b_show', 'فئة B: تظهر لما الرصيد يكفي أقل من (يوم)', 1, 60], ['b_fill', 'فئة B: نطلب لحد (يوم)', 1, 120],
+  ['low_limit', 'نواقص العروض: نبّه لو الرصيد أقل من (علبة)', 1, 100]];
+const ordNow = () => ({ ...ORD_DEF, ...((VCUR && VCUR.order) || {}) });
+function ordDiff(b, a) {
+  b = { ...ORD_DEF, ...(b || {}) }; a = { ...ORD_DEF, ...(a || {}) };
+  return ORD_F.filter(([k]) => +b[k] !== +a[k]).map(([k, l]) => `${l}: ${b[k]} ← ${a[k]}`).join(' · ');
+}
+function renderOrder() {
+  const B = ROOT.querySelector('#ordBox'), O = ordNow(), ro = adm() && !VERR, dis = ro ? '' : 'disabled';
+  B.innerHTML = `<div class="grp" style="margin-top:22px">📦 قواعد الطلبية</div>
+    <p class="sub" style="margin:0">الأصناف مقسمة حسب قيمة مبيعاتها: <b>A</b> الأهم و<b>B</b> اللي بعده. فئة C بتدخل علبة لما تخلص.</p>
+    <div class="num">${ORD_F.map(([k, l, lo, hi]) => `<div><label for="or_${k}">${l}</label><input id="or_${k}" type="number" inputmode="numeric" min="${lo}" max="${hi}" step="1" value="${O[k]}" ${dis}></div>`).join('')}</div>
+    <p class="sub" id="oEx" style="margin:6px 0 0"></p>
+    ${ro ? `<div class="bar"><button id="oSave">حفظ قواعد الطلبية</button><button class="ghost" id="oDef">رجّع الأساسية</button><span class="sub" id="ordMsg"></span></div>
+    <p class="sub" style="font-size:12.5px">بتتطبق على أول تحديث للطلبية بعد 10 دقايق. رقم «نطلب لحد» أكبر = مخزون أكتر وفلوس أكتر مربوطة.</p>` : ''}`;
+  const read = () => Object.fromEntries(ORD_F.map(([k]) => { const v = B.querySelector('#or_' + k).value.trim(); return [k, v === '' ? NaN : +v]; }));
+  const ex = () => { const o = read(); B.querySelector('#oEx').textContent = o.a_fill > 0 && o.a_show > 0 ? `مثال: صنف A بيبيع علبة في اليوم ورصيده ${Math.max(o.a_show - 1, 0)} ← يدخل الطلبية بـ ${Math.max(o.a_fill - Math.max(o.a_show - 1, 0), 0)} علبة.` : ''; };
+  ex(); if (!ro) return;
+  B.querySelectorAll('input').forEach(i => { i.oninput = ex; });
+  B.querySelector('#oDef').onclick = () => { ORD_F.forEach(([k]) => { B.querySelector('#or_' + k).value = ORD_DEF[k]; }); ex(); };
+  B.querySelector('#oSave').onclick = async () => {
+    const o = read(), msg = B.querySelector('#ordMsg');
+    const bad = ORD_F.find(([k, , lo, hi]) => !(Number.isInteger(o[k]) && o[k] >= lo && o[k] <= hi));
+    if (bad) { msg.innerHTML = `<span class="err">⚠ «${bad[1]}» لازم رقم صحيح من ${bad[2]} لـ ${bad[3]}</span>`; return; }
+    if (o.a_fill < o.a_show || o.b_fill < o.b_show) { msg.innerHTML = '<span class="err">⚠ «نطلب لحد» لازم يبقى قد «تظهر لما أقل من» أو أكتر</span>'; return; }
+    const diff = ordDiff(ordNow(), o);
+    if (!diff) { msg.textContent = 'مفيش تغيير'; return; }
+    if (!confirm(`هتغيّر:\n${diff}\nمتأكد؟`)) return;
+    await saveOrder(o, '');
+  };
+}
+async function saveOrder(O, note) {
+  const before = { order: ordNow() }, after = { ...ORD_DEF, ...O }, store = {};
+  Object.keys(ORD_DEF).forEach(k => { if (+after[k] !== ORD_DEF[k]) store[k] = +after[k]; });
+  await persist(async () => {
+    await setDoc(doc(db(), 'panel', 'server'), { order: store, at: serverTimestamp(), by: who() }, { mergeFields: ['order', 'at', 'by'] });
+    await addDoc(collection(db(), 'panel_log'), { at: serverTimestamp(), by: who(), sec: 'server', before, after: { order: after }, note });
+  }, '✔ اتحفظ — هيتطبق على أول تحديث للطلبية', '#ordMsg');
 }
 function renderSched() {
   const B = ROOT.querySelector('#schBox'), S = schNow(), ro = adm() && !VERR, dis = ro ? '' : 'disabled';
