@@ -19,6 +19,13 @@ const today = () => new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10)
 // 1 يوم · يومين · 3 أيام · 15 يوم
 const days = n => n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? `${n} أيام` : `${n} يوم`;
 const nm = n => String(n).replace(/\*/g, '').replace(/\s+/g, ' ').trim();   // النجمة ملهاش معنى
+// «موجود» / «صفر» جنب الصنف. الاسم جوه «حفاضات (آخر مرة: …)» هو اللي بيتدوّر عليه. صنف مش في الملف = مفيش كلمة (منخمّنش).
+let STKN = null;
+function stk(label) {
+  if (!STKN) { STKN = {}; for (const [k, v] of Object.entries(STK)) STKN[nm(k)] = Math.max(STKN[nm(k)] || 0, v); }
+  const l = String(label == null ? '' : label), m = /\(آخر مرة:\s*(.*)\)\s*$/.exec(l), v = STKN[nm(m ? m[1] : l)];
+  return v == null ? '' : v ? ' <span class="bd" style="background:#15803D">موجود</span>' : ' <span class="bd" style="background:#B91C1C">صفر</span>';
+}
 const addDays = (s, n) => { const t = new Date(s + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
 const LISTS = [['قرّب', '⏰ ميعاده قرّب', 'ابعتله قبل ما يخلص — ومعاه التوصيل في 30 دقيقة'],
@@ -30,6 +37,7 @@ const WINDOW = 14;            // اشترى خلال 14 يوم من التواص
 const RETRY_NR = 2;           // مردش: يرجع يظهر بعد يومين
 
 let ROOT, ROLE, DB = null, LOCAL = null, META = {}, CARDS = [], VIS = {}, LOG = [];
+let STK = {};   // (16/12، طلبه) {اسم الصنف: 1 موجود / 0 صفر} من السيرفر (crm/stock) — مع كل تحديث للقوايم
 let ST = { tab: 'قرّب', q: '', grp: '', leak: false, deliv: false, hideDone: true, shown: 40 };
 let H = null, HS = { q: '', sel: null, months: 0, shown: 60 };   // بحث بصنف
 let CLAIM = {}, MY = { uid: '', name: '' };                    // مين حاطط اسمه على العميل {كود العميل: {uid, name, at, d}}
@@ -104,12 +112,14 @@ function css() {
 
 /* ---------- بيانات ---------- */
 async function load() {
-  if (LOCAL) { ({ meta: META, cards: CARDS, visits: VIS, log: LOG } = LOCAL); dropSocial(); await loadPrices(); await loadNotes(); return true; }
+  if (LOCAL) { ({ meta: META, cards: CARDS, visits: VIS, log: LOG } = LOCAL); STK = LOCAL.stock || {}; STKN = null; dropSocial(); await loadPrices(); await loadNotes(); return true; }
   const m = await getDoc(doc(DB, 'crm', 'meta'));
   if (!m.exists()) return false;
   META = JSON.parse(m.data().d); const n = m.data().chunks; CARDS = [];
   for (let i = 0; i < n; i++) { const c = await getDoc(doc(DB, 'crm', 'list_' + i)); if (c.exists()) CARDS.push(...JSON.parse(c.data().d)); }
   const v = await getDoc(doc(DB, 'crm', 'visits')); VIS = v.exists() ? JSON.parse(v.data().d) : {};
+  try { const s = await getDoc(doc(DB, 'crm', 'stock')); STK = s.exists() ? JSON.parse(s.data().d) : {}; } catch (e) { STK = {}; }
+  STKN = null;
   LOG_ALL = false;
   LOG = ROLE === 'emp' && !MY.dev                          // الموظف بيقرا تسجيلاته هو بس (القواعد) — الجهاز المشترك بيقرا الكل
     ? (await getDocs(query(collection(DB, 'crm_log'), where('by', '==', MY.uid)))).docs.map(d => ({ _id: d.id, ...d.data() }))
@@ -343,7 +353,7 @@ function card(c) {
   const when = c.camp ? `🛒 آخر ${c.camp === 'soc' ? 'زيارة' : 'شراء'} من ${days(ago(c.last))}` : c.status === 'قرّب' ? (c.late === 0 ? '⏰ محتاج يشتري النهارده' : `⏰ محتاج يشتري بعد ${days(-c.late)}`)
              : c.status === 'اتأخر' ? `⚠️ كان المفروض يشتري من ${days(c.late)}` : `💔 مجاش الصيدلية من ${days(c.visit || c.late)}`;
   const seen = c.visit == null ? '' : c.visit === 0 ? '🛒 جه الصيدلية النهارده' : `🛒 آخر مرة جه الصيدلية: من ${days(c.visit)}`;
-  const its = c.items.map(([lb, ev, src, dose, due, lk]) => ev == null ? `<li><span>${esc(lb)}</span><span class="s">${esc(src)} · آخر مرة ${String(due).slice(0, 10).split('-').reverse().map(Number).join('/')}</span></li>` : `<li><span>${esc(lb)}${lk ? ' <span class="bd lk">من برا؟</span>' : ''}</span>
+  const its = c.items.map(([lb, ev, src, dose, due, lk]) => ev == null ? `<li><span>${esc(lb)}${stk(lb)}</span><span class="s">${esc(src)} · آخر مرة ${String(due).slice(0, 10).split('-').reverse().map(Number).join('/')}</span></li>` : `<li><span>${esc(lb)}${lk ? ' <span class="bd lk">من برا؟</span>' : ''}${stk(lb)}</span>
       <span class="s">كل ${ev} يوم (${esc(src)})${src === 'عادته' && dose ? ` · الجرعة ${dose}` : ''} · <b>يخلص حوالي ${D(due)}</b></span></li>`).join('');
   const last = L ? `<div class="last ${won ? 'win' : ''}">${won ? `✅ اشترى بعد التواصل: ${M(won.amt)} يوم ${D(won.day)} — ` : ''}
       آخر تواصل: ${esc(L.result)} يوم ${D(L.day)}${L.byName ? ' (' + esc(L.byName) + ')' : ''}${L.note ? ' — ' + esc(L.note) : ''}</div>` : '';
@@ -699,7 +709,7 @@ function priceView() {
   const list = rows.filter(r => !q || String(r.name).toLowerCase().includes(q) || (r.ph || []).join(' ').includes(q) || r.items.some(x => String(x.name).toLowerCase().includes(q)));
   const html = `<p class="why"><b>💰 أسعار اتغيرت</b> — أصناف سعرها زاد عند الموردين وسعرها في السيستم عندنا <b>لسه القديم</b> — والعملاء اللي اشتروها آخر 180 يوم، علشان نبلّغهم إنها لسه متاحة بالسعر القديم. لما السيستم يتحدّث بالسعر الجديد الصنف بيتشال لوحده. آخر حساب: ${esc(PR.at)}. <b>${N(rows.length)}</b> عميل.</p>
     ${PR.items.length ? `<div class="card tw" style="margin-bottom:10px"><table><tr><th>الصنف</th><th>سعره عندنا (قديم)</th><th>السعر الجديد</th><th>عملاء</th></tr>
-      ${PR.items.map(x => `<tr><td>${esc(x.name)}</td><td>${N(x.old)} ج</td><td><b>${N(x.new)} ج</b></td><td>${N(x.n_custs)}</td></tr>`).join('')}</table></div>` : ''}
+      ${PR.items.map(x => `<tr><td>${esc(x.name)}${stk(x.name)}</td><td>${N(x.old)} ج</td><td><b>${N(x.new)} ج</b></td><td>${N(x.n_custs)}</td></tr>`).join('')}</table></div>` : ''}
     <div class="ctl"><input type="search" id="prq" placeholder="اسم العميل أو التليفون أو الصنف" value="${esc(PRQ.q || '')}"></div>
     <div id="clist">${list.slice(0, PRQ.shown).map(r => {
       const lines = r.items.map(x => `• ${nm(x.name)} — لسه عندنا بـ ${N(x.old)} ج (السعر الجديد ${N(x.new)} ج)`).join('\n');
@@ -742,10 +752,10 @@ async function openProfile(id) {
       <div class="ph" style="margin-top:8px">${phones.length ? phones.map(phBtn).join('') : '<span class="meta">مفيش رقم متسجل</span>'}</div>
       ${area ? `<div class="meta">📍 ${esc(area)}</div>` : ''}${ow ? `<div class="meta">👤 مع <b>${esc(ow.name)}</b> من ${D(ow.at)}</div>` : ''}
       ${info[2] ? `<div class="meta">🛒 آخر زيارة للصيدلية: ${D(info[2])} (من ${days(ago(info[2]))})</div>` : ''}
-      ${chron.length ? section('⏰ أصناف بنتابعها معاه', `<ul class="its">${chron.map(i => `<li><span>${esc(nm(i[0]))}</span><span class="s">كل ${i[1]} يوم (${esc(i[2])}) · <b>يخلص حوالي ${D(i[4])}</b></span></li>`).join('')}</ul>`) : ''}
+      ${chron.length ? section('⏰ أصناف بنتابعها معاه', `<ul class="its">${chron.map(i => `<li><span>${esc(nm(i[0]))}${stk(i[0])}</span><span class="s">كل ${i[1]} يوم (${esc(i[2])}) · <b>يخلص حوالي ${D(i[4])}</b></span></li>`).join('')}</ul>`) : ''}
       ${section(`🧾 آخر 90 يوم (${vis.length} فاتورة — ${M(vTot)})`, vis.length ? `<div class="tw"><table><tr><th>اليوم</th><th>قيمة الفواتير</th></tr>${vis.slice(0, 12).map(x => `<tr><td>${D(x[0])} (${days(ago(x[0]))})</td><td>${M(x[1])}</td></tr>`).join('')}</table></div>${vis.length > 12 ? `<div class="meta">+ ${vis.length - 12} أقدم</div>` : ''}` : '<div class="meta">مفيش فواتير في آخر 90 يوم.</div>')}
       ${section('📝 ملاحظات', noteBox(id) + `<div class="act">${noteBtn(id)}</div>`)}
-      ${section(`💊 الأصناف اللي اشتراها (${buys.length}) — من أول 2024`, buys.length ? `<div class="tw"><table><tr><th>الصنف</th><th>اشتراه</th><th>آخر مرة</th></tr>${rows.map(x => `<tr><td>${esc(x.n)}</td><td>${times(x.times)}</td><td>${D(x.last)} · من ${days(ago(x.last))}</td></tr>`).join('')}</table></div>${buys.length > 25 && !ov._all ? '<button class="ghost more" id="pfAll">عرض كل الأصناف</button>' : ''}` : '<div class="meta">مفيش مشتريات متسجلة.</div>')}
+      ${section(`💊 الأصناف اللي اشتراها (${buys.length}) — من أول 2024`, buys.length ? `<div class="tw"><table><tr><th>الصنف</th><th>اشتراه</th><th>آخر مرة</th></tr>${rows.map(x => `<tr><td>${esc(x.n)}${stk(x.n)}</td><td>${times(x.times)}</td><td>${D(x.last)} · من ${days(ago(x.last))}</td></tr>`).join('')}</table></div>${buys.length > 25 && !ov._all ? '<button class="ghost more" id="pfAll">عرض كل الأصناف</button>' : ''}` : '<div class="meta">مفيش مشتريات متسجلة.</div>')}
       ${section(`📞 التواصل معاه (${logs.length})`, `${ROLE === 'emp' && !MY.dev ? '<div class="meta">بتشوف التواصل اللي سجّلته إنت بس.</div>' : ''}${logs.length ? `<div class="tw"><table><tr><th>اليوم</th><th>النتيجة</th><th>الموظف</th><th>ملاحظة</th><th>اشترى بعدها؟</th></tr>${logs.slice(0, 12).map(r => { const w = boughtAfter(r); return `<tr><td>${D(r.day)}</td><td>${esc(r.result)}${r.remind ? ' ⏰' : ''}</td><td>${esc(r.byName || '')}</td><td>${esc(r.note || '')}</td><td>${w ? '✅ ' + M(w.amt) : ''}</td></tr>`; }).join('')}</table></div>` : '<div class="meta">لسه محدش سجّل تواصل معاه.</div>'}`)}`;
     $('#pfX', ov).onclick = () => ov.remove();
     if ($('#pfAll', ov)) $('#pfAll', ov).onclick = () => { ov._all = true; draw(); };
@@ -899,7 +909,7 @@ function findView() {
   let res = '';
   if (HS.sel) {
     const rows = custsFor(ids, since(HS.months));
-    const title = HS.sel === '*' ? `كل الأصناف اللي فيها «${esc(HS.q)}» (${ids.length} صنف)` : esc(H.items[HS.sel]);
+    const title = HS.sel === '*' ? `كل الأصناف اللي فيها «${esc(HS.q)}» (${ids.length} صنف)` : esc(H.items[HS.sel]) + stk(H.items[HS.sel]);
     const allPh = rows.map(r => ((H.cust[r.c] || [])[1] || [])[0]).filter(Boolean);
     res = `<div class="hc" style="margin-top:10px"><h3 style="margin:0 0 6px">${title}</h3>
       <p class="why">${N(rows.length)} عميل اشتروه${HS.months ? ` في آخر ${HS.months} شهور` : ' من أول 2024'} — الأحدث الأول.</p>
@@ -921,7 +931,7 @@ function findView() {
     <div class="ctl"><input type="search" id="hq" placeholder="اسم الصنف أو جزء منه — مثلاً NEBULA أو MOLFIX" value="${esc(HS.q)}"></div>
     ${!HS.sel && q.length >= 2 ? `<div class="hc">${hits.length ? `
       ${hits.length > 1 ? `<button class="ghost" data-sel="*" style="margin-bottom:8px">كل الأصناف اللي فيها «${esc(HS.q)}» — ${hits.length} صنف</button>` : ''}
-      <div class="tw"><table>${hits.slice(0, 25).map(([id, n, k]) => `<tr data-sel="${id}" style="cursor:pointer"><td>${esc(n)}</td><td>${N(k)} عميل</td></tr>`).join('')}</table></div>`
+      <div class="tw"><table>${hits.slice(0, 25).map(([id, n, k]) => `<tr data-sel="${id}" style="cursor:pointer"><td>${esc(n)}${stk(n)}</td><td>${N(k)} عميل</td></tr>`).join('')}</table></div>`
       : '<p class="sub">مفيش صنف بالاسم ده اتباع لعميل مسجل.</p>'}</div>` : ''}
     ${HS.sel ? `<button class="ghost sm" id="hback">← بحث تاني</button>` : ''}${res}`;
   $('#hq', body).oninput = e => { HS.q = e.target.value; HS.sel = null; HS.shown = 60; const p = e.target.selectionStart; findView(); const j = $('#hq', ROOT); j.focus(); j.setSelectionRange(p, p); };
