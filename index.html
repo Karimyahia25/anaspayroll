@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-16-B</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-16-C</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -951,7 +951,7 @@ async function renderCrmDev(){
   try {
     const snap = await getDocs(collection(db, 'staff'));
     snap.forEach(d => { const v = d.data(); if (v.name && v.code && v.active !== false && !stHidden(v)) list.push(v.name); });   // (4/12) الإخفاء من لوحة التحكم
-    ['د. محمد وجيه', 'أحمد طارق'].forEach(n => { const k = x => String(x).replace(/^د\.?\s*/, '').trim(); if (!list.some(x => k(x) === k(n))) list.push(n); });   // (9/11) من غير تكرار لو الاسم موجود في المرتبات بدون «د.»   // أسماء إضافية لجهاز المتابعة (مش على المرتبات) — 5/11
+    ['د. محمد وجيه', 'أحمد طارق', 'NADA'].forEach(n => { const k = x => String(x).replace(/^د\.?\s*/, '').trim(); if (!list.some(x => k(x) === k(n))) list.push(n); });   // (9/11) من غير تكرار لو الاسم موجود في المرتبات بدون «د.»   // أسماء إضافية لجهاز المتابعة (مش على المرتبات) — 5/11
     list.sort((x, y) => String(x).localeCompare(String(y), 'ar'));
   } catch (e) { $('cdPick').innerHTML = `<p class="err">مقدرتش أقرا أسماء الموظفين: ${esc(e.code || e.message)}${e.code === 'permission-denied' ? ' — حط قواعد Firebase الجديدة الأول' : ''}</p>`; return; }
   let saved = ''; try { saved = sessionStorage.getItem('crmWho') || ''; } catch(e){}
