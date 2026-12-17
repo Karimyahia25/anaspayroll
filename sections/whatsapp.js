@@ -218,6 +218,7 @@ function shell() {
       <button data-t="arrived">📦 وصل لهم</button>
       <button data-t="search">🔎 بحث بالاسم أو الرقم</button>
       <button data-t="events">📥 الردود واللي اتبعت</button>
+      <button data-t="auto">⚙️ الأوتوماتيك</button>
     </div>
     <div id="waBody"></div>
   </div>`;
@@ -288,6 +289,7 @@ async function render(quiet) {                    // quiet = إعادة رسم �
     else if (ST.tab === 'inbox') await renderInbox(body);
     else if (ST.tab === 'search') await renderSearch(body);
     else if (ST.tab === 'arrived') await renderArrived(body);
+    else if (ST.tab === 'auto') await renderAuto(body);
     else await renderEvents(body);
   } catch (e) { body.innerHTML = `<div class="banner bad">مقدرتش أحمّل: ${esc(e.code || e.message)}</div>`; }
   if (quiet) window.scrollTo(0, y);
@@ -692,6 +694,44 @@ async function saveDone(n) {
   if (LOCAL) return;
   await api('/done', { method: 'POST', body: JSON.stringify({ n: String(n), t: DONE[n] }) });
 }
+/* ---------- ⚙️ الرسايل الأوتوماتيك (17/12، طلبه): مفتاح لكل نوع — بيشتغل على طول من غير «تحديث» ولا Claude ----------
+   الترحيب/التقييم/الكلمات/فين طلبي = Worker (KV auto:cfg) وسيرفر الصيدلية بيقرا نفس المفتاح · «الصنف وصل» = crm/wa_arr_cfg (نفس مفتاح تبويب «وصل لهم»). */
+const AUTO_ROWS = [
+  { k: 'welcome', ic: '👋', t: 'ترحيب العملاء الجداد', d: 'رسالة ترحيب للعميل اللي بيتسجل لأول مرة على الكاشير (من غير السوشيال)، بعد 20 دقيقة، من 10ص لـ 9:30م.', paid: true, ev: e => e.kind === 'welcome' },
+  { k: 'feedback', ic: '⭐', t: 'تقييم التوصيل', d: '«رأيك في التوصيل» بعد ما الكاشير يدوس «اتمام التوصيل» بساعة. «عندي ملاحظة» بتتبلّغ لجروب الفرع.', paid: true, ev: e => e.kind === 'feedback' },
+  { k: 'arrived', ic: '📦', t: 'الصنف وصل', d: 'لما صنف طلبه عميل يوصل الفرع (المؤكد بس، عليه رصيد، من 10ص لـ 9م). الباقي بيفضل يدوي في تبويب «وصل لهم».', paid: true, ev: e => e.kind === 'arrived' },
+  { k: 'keywords', ic: '🤖', t: 'الردود بالكلمات المفتاحية', d: 'رد على العميل اللي بيكتب: شكر، طلب، شكوى، سؤال طبي، العنوان، صورة… (مش بيرد لو موظف بيكلّمه من آخر 6 ساعات).', paid: false, ev: e => e.kind === 'auto' && e.intent !== 'track' },
+  { k: 'track', ic: '🛵', t: 'الرد على «فين طلبي؟»', d: '«ثواني بنشوف طلبك» وبعدها حالة الأوردر من الفاتورة والدليفري (بيتجهز / خرج / اتسلّم / متأخر + تنبيه الفرع).', paid: false, ev: e => e.kind === 'auto' && e.intent === 'track' },
+];
+async function renderAuto(body) {
+  const [cfg, events] = await Promise.all([api('/auto-cfg'), getEvents().catch(() => []), loadArrived().catch(() => null)]);
+  const on = { ...cfg, arrived: String(ARR_CFG && ARR_CFG.auto) === 'true' };
+  const today = cairoDay(Date.now());
+  const tm = t => new Date(t).toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const row = r => {
+    const ev = events.filter(e => e.dir === 'out' && r.ev(e)), last = ev.reduce((m, e) => Math.max(m, e.t || 0), 0), nToday = ev.filter(e => cairoDay(e.t) === today).length;
+    return `<label class="banner" style="display:flex;gap:10px;align-items:flex-start;margin:0 0 8px;cursor:pointer;background:${on[r.k] ? '#EAF7F1' : '#F4F5F7'}">
+      <input type="checkbox" data-ak="${r.k}" ${on[r.k] ? 'checked' : ''} style="width:22px;height:22px;margin-top:2px;flex:none">
+      <span style="flex:1"><b>${r.ic} ${r.t}</b> — ${on[r.k] ? '<b style="color:#0B6E66">شغّال</b>' : '<b style="color:#A12B2B">مقفول</b>'}${r.paid ? ' <span class="sub">(بفلوس من ميتا)</span>' : ' <span class="sub">(ببلاش — رد جوه الـ 24 ساعة)</span>'}
+        <div class="sub" style="font-size:12px;margin-top:2px">${r.d}</div>
+        <div class="sub" style="font-size:12px;margin-top:2px">النهارده: <b>${nToday}</b> · آخر واحدة: ${last ? tm(last) : 'مفيش في آخر 300 حدث'}</div></span></label>`;
+  };
+  body.innerHTML = `<p class="sub">كل مفتاح بيشتغل أول ما تدوس عليه — من غير «تحديث» ولا أي خطوة تانية. التذكيرات مش هنا: بتتبعت بإيدك من «قايمة النهارده».</p>
+    ${AUTO_ROWS.map(row).join('')}
+    <p class="sub" style="font-size:12px">${cfg.at ? 'آخر تغيير: ' + tm(cfg.at) + ' · ' : ''}أوامر البوت القديمة («ترحيب جدد وقف»، «تقييم توصيل فعّل») بتغيّر نفس المفاتيح دي.</p>`;
+  body.querySelectorAll('input[data-ak]').forEach(i => i.onchange = async e => {
+    const k = i.dataset.ak, v = e.target.checked, r = AUTO_ROWS.find(x => x.k === k);
+    if (v && r.paid && !confirm(`أشغّل «${r.t}»؟\nكل رسالة بتتحسب من ميتا. تقدر تقفله من هنا في أي وقت.`)) { e.target.checked = false; return; }
+    if (!v && !confirm(`أقفل «${r.t}»؟`)) { e.target.checked = true; return; }
+    i.disabled = true;
+    try {
+      if (k === 'arrived') { ARR_CFG = { auto: v ? 'true' : 'false', at: String(Date.now()) }; if (!LOCAL) await setDoc(doc(DB, 'crm', 'wa_arr_cfg'), ARR_CFG); }
+      else { const j = await api('/auto-cfg', { method: 'POST', body: JSON.stringify({ kind: k, on: v }) }); if (!j.ok) throw new Error(j.error || 'مترفضش من غير سبب'); }
+    } catch (er) { alert('مقدرتش أغيّر المفتاح: ' + (er.code || er.message)); ARR_CFG = null; }
+    render(true);
+  });
+}
+
 async function getEvents(force) {                  // كاش دقيقة — كل طلب events = list على KV (الحصة المجانية 1000 في اليوم)
   if (!force && ST.evCache && Date.now() - ST.evAt < 60000) return ST.evCache;
   const { events } = await api('/events?limit=300');
