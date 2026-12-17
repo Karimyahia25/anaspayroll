@@ -593,7 +593,8 @@ function liveHtml(act) {
       <span>${ROLE === 'cashier' ? `<button class="sndb ${NEED_MUTE ? 'off' : ''}" data-mutend>${needMuteLbl()}</button> ` : ''}<button class="sndb ${ST.mute ? 'off' : ''}" data-mute>${muteLbl()}</button>${isAdm() ? ` <button class="sndb ${TRK.enabled ? '' : 'off'}" data-trk title="لما يتوقف: المندوب بيسلّم من غير ما يتسجل مكانه">${TRK.enabled ? '📍 موقع التسليم شغال — إيقاف' : '📍 موقع التسليم متوقف — تشغيل'}</button> <button class="sndb ${LIVE.enabled ? '' : 'off'}" data-live title="تشغيل/إيقاف التتبع المباشر لكل المناديب">${LIVE.enabled ? '🛰 التتبع المباشر شغال — إيقاف' : '🛰 التتبع المباشر متوقف — تشغيل'}</button>` : ''}</span></div>
     <div class="split">
       <div class="pane need" id="needSec"><h3><span>🧾 مستنية تأكيد المندوب (${needN})</span>${canWrite() && closedNoDrv().length ? `<button type="button" class="ghost sm" style="color:#b91c1c" data-rmclosed>🗑 حذف المقفول في السيستم (${closedNoDrv().length})</button>` : ''}</h3>
-        ${needN ? `<div class="stack">${needCards.join('')}</div>` : '<div class="empty">مفيش أوردرات مستنية</div>'}</div>
+        ${needN > 1 ? `<input type="search" id="needQ" value="${esc(ST.needQ || '')}" placeholder="🔎 بحث باسم العميل أو رقم الفاتورة أو العنوان" style="width:100%;margin:0 0 8px;min-height:42px">` : ''}
+        ${needN ? `<div class="stack">${needCards.join('')}</div><div class="empty" id="needNone" style="display:none">مفيش أوردر بالاسم ده</div>` : '<div class="empty">مفيش أوردرات مستنية</div>'}</div>
       <div class="pane"><h3><span>🛵 جاري توصيلها (${outCards.length})</span></h3>
         ${outGroups(act, cardArr) || '<div class="empty">مفيش أوردر جاري توصيله دلوقتي</div>'}</div>
     </div>
@@ -799,7 +800,16 @@ function audHtml() {
 }
 
 /* ---------- الأحداث ---------- */
+// (17/12، طلبه) بحث في «مستنية تأكيد المندوب»: بيخبّي الكروت اللي مش مطابقة (اسم العميل/رقم الفاتورة/العنوان) من غير ما يعيد رسم الشاشة
+function applyNeedQ() {
+  const box = $('#needSec', ROOT); if (!box) return;
+  const q = nrm((ST.needQ || '').trim()); let shown = 0;
+  box.querySelectorAll('.stack > .oc').forEach(c => { const o = findOrder(c.dataset.id), hay = nrm([o && o.customerName, o && o.posId, o && o.district, c.textContent].join(' ')); const ok = !q || hay.includes(q); c.style.display = ok ? '' : 'none'; if (ok) shown++; });
+  const none = $('#needNone', box); if (none) none.style.display = q && !shown ? '' : 'none';
+}
 function bind() {
+  const nq = $('#needQ', ROOT); if (nq) nq.oninput = () => { ST.needQ = nq.value; applyNeedQ(); };
+  applyNeedQ();
   ROOT.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { ST.period = b.dataset.p; ST.shown = 60; render(); });
   [['fDay', 'day'], ['fFrom', 'from'], ['fTo', 'to'], ['fDrv', 'driver'], ['fZone', 'zone']].forEach(([id, k]) => { const e = $('#' + id, ROOT); if (e) e.onchange = () => { ST[k] = e.value; ST.shown = 60; render(); }; });
   ROOT.querySelectorAll('[data-asd]').forEach(sel => sel.onchange = () => { (ASG[sel.dataset.asd] = ASG[sel.dataset.asd] || {}).drv = sel.value; });
