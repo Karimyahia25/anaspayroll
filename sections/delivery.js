@@ -658,10 +658,12 @@ function asgCard(o, now) {
   const dly = o.importedAt ? `<span>⏱ نزل بعد ${Math.max(0, Math.round((o.importedAt - o.startTime) / 1000))} ث</span>` : '';
   return `<div class="oc asg" data-id="${o.id}" data-start="${o.startTime}" data-bs="${o.startTime}" data-th="${LATE_SINGLE}" data-out="0" data-batch="0">
     <div class="asgh"><h4>${esc(nm(o.customerName) || 'عميل بدون اسم')}</h4><span class="bg bat">من السيستم #${o.posId || ''}</span></div>
+    ${o.items ? `<details class="itm" data-itm="${o.id}" ${(ST.itmOpen || {})[o.id] ? 'open' : ''} style="margin:4px 0 6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px"><summary style="cursor:pointer;font-weight:700;font-size:13px">🧾 أصناف الفاتورة (${o.items.split('\n').length})</summary><div style="font-size:13px;line-height:1.9;margin-top:4px;direction:ltr;text-align:left">${o.items.split('\n').map(l => `<div>${esc(l)}</div>`).join('')}</div></details>` : ''}
     <div class="asgm">${o.district ? `<span>🏠 ${esc(o.district)}</span>` : ''}${o.employeeName ? `<span>👤 الموظف: ${esc(nm(o.employeeName))}</span>` : ''}${o.posEndTime ? `<span class="okc">✅ اتقفل في السيستم ${timeStr(o.posEndTime)}</span>` : ''}${placeChip(o)}</div>
     <div class="asgm asgt2">${dly}<span data-bd>🕒 منذ ${min} د</span><span>📅 ${dateStr(o.startTime)} · ${timeStr(o.startTime)}</span></div>
     <div class="asgval"><small>قيمة الطلب</small><b>${M(o.orderValue)}</b></div>
     ${canWrite() ? `<div class="asgbox">${canDrv() ? `<div style="display:flex;gap:14px;flex-wrap:wrap"><button type="button" class="lnk" data-adddrv>+ إضافة مندوب جديد</button>${isAdm() ? `<button type="button" class="lnk" style="color:#b91c1c" data-deldrv2="${o.id}">🗑 حذف مندوب</button>` : ''}</div>` : ''}<select data-asd="${o.id}"><option value="">-- اختر المندوب (إجباري) --</option>${drs.map(x => `<option ${a.drv === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <input type="text" data-asn="${o.id}" value="${esc(a.notes || '')}" maxlength="300" placeholder="📝 ملاحظات للمندوب — اختياري (مثلاً: الدور التالت، معاه فكة 200)" style="width:100%;margin:6px 0 0;min-height:42px">
       <input type="url" dir="ltr" data-asl="${o.id}" value="${esc(a.loc || '')}" placeholder="🔗 لينك موقع العميل (لو بعته واتساب) — اختياري" style="width:100%;margin:6px 0;min-height:42px">
       <button type="button" class="brnbtn" data-brn="${o.id}">🏷 خصم عميل (من الفرع)</button>
       <div class="zones" data-asz="${o.id}">
@@ -679,7 +681,8 @@ async function assign(id) {
   let who = 'المدير';
   if (!isAdm()) { who = await askWho(`مين اللي بيأكّد الأوردر ده على المندوب ${nm(a.drv)}؟`); if (!who) return; }   // (14/11، طلبه) اسم اللي أكّد الأوردر على المندوب بيتسجّل على الأوردر
   const data = { driverName: a.drv, zone, assignedAt: Date.now(), zoneSug: sug, confirmedBy: who };
-  if (loc) data.custLoc = loc;   // assignedAt = لحظة خروج المندوب · zoneSug = اللي اقترحه البرنامج (لقياس دقته)
+  if (loc) data.custLoc = loc;
+  const nts = String(a.notes || '').trim().slice(0, 300); if (nts) data.notes = nts;   // (18/12، طلبه) ملاحظات وقت التأكيد — بتظهر للمندوب في التطبيق وفي الريسيت   // assignedAt = لحظة خروج المندوب · zoneSug = اللي اقترحه البرنامج (لقياس دقته)
   if (o.posEndTime) Object.assign(data, { status: 'COMPLETED', endTime: o.posEndTime, endSource: 'pos', comm: commFor(zone) });   // الكاشير قفل التوصيل في السيستم قبل ما نحدد المندوب
   try {
     await updateDoc(doc(DB, 'deliv_orders', id), data); delete ASG[id]; beep(660, 1); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); render();
@@ -813,6 +816,8 @@ function bind() {
   ROOT.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { ST.period = b.dataset.p; ST.shown = 60; render(); });
   [['fDay', 'day'], ['fFrom', 'from'], ['fTo', 'to'], ['fDrv', 'driver'], ['fZone', 'zone']].forEach(([id, k]) => { const e = $('#' + id, ROOT); if (e) e.onchange = () => { ST[k] = e.value; ST.shown = 60; render(); }; });
   ROOT.querySelectorAll('[data-asd]').forEach(sel => sel.onchange = () => { (ASG[sel.dataset.asd] = ASG[sel.dataset.asd] || {}).drv = sel.value; });
+  ROOT.querySelectorAll('[data-asn]').forEach(inp => inp.oninput = () => { (ASG[inp.dataset.asn] = ASG[inp.dataset.asn] || {}).notes = inp.value; });
+  ROOT.querySelectorAll('[data-itm]').forEach(d => d.ontoggle = () => { ST.itmOpen = ST.itmOpen || {}; ST.itmOpen[d.dataset.itm] = d.open; });
   ROOT.querySelectorAll('[data-asl]').forEach(inp => inp.oninput = () => { (ASG[inp.dataset.asl] = ASG[inp.dataset.asl] || {}).loc = inp.value; });
   ROOT.querySelectorAll('[data-az]').forEach(b => b.onclick = () => {
     const box = b.closest('[data-asz]'), id = box.dataset.asz;
