@@ -572,7 +572,7 @@ function liveHtml(act) {
       <div class="th"><b class="dn">${esc(nm(o.driverName))}</b>${b.batch ? `<span class="bg bat" title="طلعة مجمعة: أوردر ${b.idx} من ${b.size}">🔗 ${b.idx}/${b.size}</span>` : ''}</div>
       <div class="tt"><span class="bd dlvb">✅ سُلّم للعميل ${timeStr(dl)}</span></div>
       <div class="rd"><span data-ride="${t0(o)}">${rideTxt(now - t0(o))}</span><br><span data-wt="${dl}">${wtTxt(now - dl)}</span></div>
-      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>
+      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
       <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${mp ? `<a class="mapl" href="${mp}" target="_blank" rel="noopener" title="مكان التسليم${o.deliveredLoc.acc ? ' (دقة ±' + o.deliveredLoc.acc + ' م)' : ''}">🗺 مكان التسليم</a>` : `<span class="nt" title="اتسلّم من غير موقع">📍✖</span>`}${placeChip(o)}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}</div>
       ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">💰 استلمت الفلوس — قفل</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
@@ -581,7 +581,7 @@ function liveHtml(act) {
       <div class="th"><b class="dn">${esc(nm(o.driverName))}</b>${b.batch ? `<span class="bg bat" title="طلعة مجمعة: أوردر ${b.idx} من ${b.size}">🔗 ${b.idx}/${b.size}</span>` : ''}</div>
       <div class="tt"><span class="bd ${late ? 'late' : out ? 'out' : warn ? 'warn' : ''}" data-bd>🕒 ${min} د</span><span data-lt class="${late ? 'bg red' : ''}">${late ? '⚠ متأخر' : ''}</span></div>
       <div class="rd" data-rd>خرج من ${ride} د</div>
-      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>
+      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
       <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}${o.posEndTime ? '<span class="nt" title="اتقفل في السيستم">✅</span>' : ''}${placeChip(o)}</div>
       ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">✔ تسليم</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
@@ -653,11 +653,13 @@ function outGroups(act, cardArr) {
   }).join('');
 }
 
+// (18/12، طلبه) رقم تليفون العميل تحت اسمه (من Telephones في فارما فلاي — السيرفر بيبعته في phone، لحد رقمين)
+const telHtml = (o, inline) => o && o.phone ? `<${inline ? 'span' : 'div'} class="tph" style="font-size:12.5px;direction:ltr;${inline ? '' : 'margin:2px 0;'}">📞 ${String(o.phone).split(' · ').map(t => `<a href="tel:${esc(t)}" style="color:#0f766e;font-weight:700;text-decoration:none">${esc(t)}</a>`).join(' · ')}</${inline ? 'span' : 'div'}>` : '';
 function asgCard(o, now) {
   const a = ASG[o.id] || {}, min = Math.floor((now - o.startTime) / MIN), drs = drvList(), sug = suggestZone(o.district), zsel = a.zone !== undefined ? a.zone : sug;
   const dly = o.importedAt ? `<span>⏱ نزل بعد ${Math.max(0, Math.round((o.importedAt - o.startTime) / 1000))} ث</span>` : '';
   return `<div class="oc asg" data-id="${o.id}" data-start="${o.startTime}" data-bs="${o.startTime}" data-th="${LATE_SINGLE}" data-out="0" data-batch="0">
-    <div class="asgh"><h4>${esc(nm(o.customerName) || 'عميل بدون اسم')}</h4><span class="bg bat">من السيستم #${o.posId || ''}</span></div>
+    <div class="asgh"><h4>${esc(nm(o.customerName) || 'عميل بدون اسم')}</h4><span class="bg bat">من السيستم #${o.posId || ''}</span></div>${telHtml(o)}
     ${o.items ? `<details class="itm" data-itm="${o.id}" ${(ST.itmOpen || {})[o.id] ? 'open' : ''} style="margin:4px 0 6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px"><summary style="cursor:pointer;font-weight:700;font-size:13px">🧾 أصناف الفاتورة (${o.items.split('\n').length})</summary><div style="font-size:13px;line-height:1.9;margin-top:4px;direction:ltr;text-align:left">${o.items.split('\n').map(l => `<div>${esc(l)}</div>`).join('')}</div></details>` : ''}
     <div class="asgm">${o.district ? `<span>🏠 ${esc(o.district)}</span>` : ''}${o.employeeName ? `<span>👤 الموظف: ${esc(nm(o.employeeName))}</span>` : ''}${o.posEndTime ? `<span class="okc">✅ اتقفل في السيستم ${timeStr(o.posEndTime)}</span>` : ''}${placeChip(o)}</div>
     <div class="asgm asgt2">${dly}<span data-bd>🕒 منذ ${min} د</span><span>📅 ${dateStr(o.startTime)} · ${timeStr(o.startTime)}</span></div>
@@ -747,10 +749,13 @@ function commTabHtml() {
   <div class="dk"><div style="border-inline-start-color:#f59e0b"><div class="l">إجمالي العمولة — ${lbl}${ST.driver ? ' — ' + esc(nm(ST.driver)) : ''}</div><div class="v">${M(tm)}</div></div>
     <div><div class="l">أوردرات عليها عمولة</div><div class="v">${N(list.length)}</div></div></div>
   <h3 class="sec">لكل مندوب</h3><div class="tw"><table><tr><th class="l">المندوب</th><th>أوردرات بعمولة</th><th>العمولة</th></tr>
-  ${rows.map(([n, x]) => `<tr><td class="l"><b>${esc(nm(n))}</b></td><td>${x.c}</td><td><b style="color:#b45309">${M(x.m)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="empty">مفيش عمولة في الفترة دي</td></tr>'}
+  ${rows.map(([n, x]) => { const mine = list.filter(o => o.driverName === n);
+    return `<tr><td class="l"><b>${esc(nm(n))}</b></td><td>${x.c}</td><td><b style="color:#b45309">${M(x.m)}</b></td></tr>
+    <tr><td colspan="3" style="padding:0 8px 8px;text-align:right"><details data-cdrv="${esc(n)}" ${(ST.cdOpen || {})[n] ? 'open' : ''}><summary style="cursor:pointer;font-size:13px;color:#0f766e;font-weight:700">▾ أوردرات ${esc(nm(n))} اللي عليها عمولة (${mine.length})</summary>
+      <div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">${mine.map(o => `<div style="display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;font-size:13px"><b>👤 ${esc(o.customerName || 'عميل')}</b>${telHtml(o, 1) || '<span style="color:#94a3b8">📞 مفيش رقم</span>'}<span style="color:#64748b">${dayLbl(o.endTime)} · ${timeStr(o.endTime)}</span><span class="tag o">${esc(T.zoneOf(o.zone).n || '—')}</span><span>${M(o.orderValue)}</span><b style="color:#b45309">+ ${M(commOf(o))}</b></div>`).join('')}</div></details></td></tr>`; }).join('') || '<tr><td colspan="3" class="empty">مفيش عمولة في الفترة دي</td></tr>'}
   ${rows.length > 1 ? `<tr><td class="l"><b>الإجمالي</b></td><td><b>${N(list.length)}</b></td><td><b style="color:#b45309">${M(tm)}</b></td></tr>` : ''}</table></div>
-  <h3 class="sec">الأوردرات اللي عليها عمولة</h3><div class="tw"><table><tr><th class="l">اليوم</th><th>اتسلّم</th><th class="l">المندوب</th><th class="l">العميل</th><th>المنطقة</th><th>القيمة</th><th>العمولة</th></tr>
-  ${list.slice(0, ST.shown).map(o => `<tr><td class="l">${dayLbl(o.endTime)}</td><td>${timeStr(o.endTime)}</td><td class="l">${esc(nm(o.driverName))}</td><td class="l">${esc(o.customerName || '—')}</td><td><span class="tag o">${esc(T.zoneOf(o.zone).n || '—')}</span></td><td>${M(o.orderValue)}</td><td><b>${M(commOf(o))}</b></td></tr>`).join('') || '<tr><td colspan="7" class="empty">—</td></tr>'}</table></div>
+  <h3 class="sec">الأوردرات اللي عليها عمولة</h3><div class="tw"><table><tr><th class="l">اليوم</th><th>اتسلّم</th><th class="l">المندوب</th><th class="l">العميل</th><th>التليفون</th><th>المنطقة</th><th>القيمة</th><th>العمولة</th></tr>
+  ${list.slice(0, ST.shown).map(o => `<tr><td class="l">${dayLbl(o.endTime)}</td><td>${timeStr(o.endTime)}</td><td class="l">${esc(nm(o.driverName))}</td><td class="l">${esc(o.customerName || '—')}</td><td>${telHtml(o, 1) || '—'}</td><td><span class="tag o">${esc(T.zoneOf(o.zone).n || '—')}</span></td><td>${M(o.orderValue)}</td><td><b>${M(commOf(o))}</b></td></tr>`).join('') || '<tr><td colspan="8" class="empty">—</td></tr>'}</table></div>
   ${list.length > ST.shown ? `<button class="ghost" data-more>عرض المزيد (${list.length - ST.shown})</button>` : ''}
   <p class="sub">العمولة = المتخزنة على كل أوردر وقت التسليم (دلوقتي: ${commTxt()}). اليوم = من ${DAY_H} الصبح لـ ${DAY_H} الصبح اللي بعده. لعمولة مندوب في يوم: «📅 يوم معيّن» ← اختار اليوم ← اختار المندوب.</p>`;
 }
@@ -817,6 +822,7 @@ function bind() {
   [['fDay', 'day'], ['fFrom', 'from'], ['fTo', 'to'], ['fDrv', 'driver'], ['fZone', 'zone']].forEach(([id, k]) => { const e = $('#' + id, ROOT); if (e) e.onchange = () => { ST[k] = e.value; ST.shown = 60; render(); }; });
   ROOT.querySelectorAll('[data-asd]').forEach(sel => sel.onchange = () => { (ASG[sel.dataset.asd] = ASG[sel.dataset.asd] || {}).drv = sel.value; });
   ROOT.querySelectorAll('[data-asn]').forEach(inp => inp.oninput = () => { (ASG[inp.dataset.asn] = ASG[inp.dataset.asn] || {}).notes = inp.value; });
+  ROOT.querySelectorAll('[data-cdrv]').forEach(d => d.ontoggle = () => { ST.cdOpen = ST.cdOpen || {}; ST.cdOpen[d.dataset.cdrv] = d.open; });
   ROOT.querySelectorAll('[data-itm]').forEach(d => d.ontoggle = () => { ST.itmOpen = ST.itmOpen || {}; ST.itmOpen[d.dataset.itm] = d.open; });
   ROOT.querySelectorAll('[data-asl]').forEach(inp => inp.oninput = () => { (ASG[inp.dataset.asl] = ASG[inp.dataset.asl] || {}).loc = inp.value; });
   ROOT.querySelectorAll('[data-az]').forEach(b => b.onclick = () => {

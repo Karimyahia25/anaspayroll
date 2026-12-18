@@ -431,7 +431,7 @@ service cloud.firestore {
                                 && request.resource.data.deliveredLoc.lng >= -180 && request.resource.data.deliveredLoc.lng <= 180)))
                     || (isFeeder() && resource.data.get('source', '') == 'pos' && resource.data.status == 'PENDING'
                         && request.resource.data.diff(resource.data).affectedKeys()
-                             .hasOnly(['customerName','district','custId','orderValue','posEndTime','endTime','status','comm','endSource','items'])   // (18/12) items = أصناف الفاتورة لكارت تأكيد المندوب
+                             .hasOnly(['customerName','district','custId','orderValue','posEndTime','endTime','status','comm','endSource','items','phone'])   // (18/12) items = أصناف الفاتورة لكارت تأكيد المندوب
                         && (request.resource.data.status == 'PENDING'
                             || (request.resource.data.status == 'COMPLETED' && request.resource.data.endTime is number
                                 && resource.data.driverName != ''
