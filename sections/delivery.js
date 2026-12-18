@@ -415,7 +415,7 @@ function checkNew() {
   if (SEEN) { let n = 0; ids.forEach(id => { if (!SEEN.has(id)) { const o = OPEN.get(id); if (o && !o.driverName && o.source === 'pos') n++; } }); if (n && T.C.siren) siren(); }
   SEEN = ids;
 }
-let TRK = { enabled: true }, LIVE = { enabled: true }, LOC = new Map(), DLV = null;   // LIVE = زرار الأدمن للتتبع المباشر (deliv_cfg/live) · LOC = مواقع المناديب المباشرة (deliv_loc)
+let TRK = { enabled: true }, LIVE = { enabled: true }, LOC = new Map(), PNG = new Map(), DLV = null;   // LIVE = زرار الأدمن للتتبع المباشر (deliv_cfg/live) · LOC = مواقع المناديب المباشرة (deliv_loc)
 
 /* ---------- اقتراح المنطقة من عنوان العميل (تجربة 2/11 — الكاشير يغيّره عادي، ودقته بتظهر في الإحصائيات) ---------- */
 const nrm = t => String(t || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652]/g, '');
@@ -632,14 +632,28 @@ const wtTxt = ms => `⏳ مستني الفلوس من ${Math.max(0, Math.floor(m
 
 /* (13/11، طلبه) التتبع المباشر: موبايل المندوب بيبعت موقعه (تطبيق المندوب ← زرار «تشغيل التتبع») · هنا بنعرض الحالة + لينك الخريطة تحت اسم كل مندوب */
 const atMs = x => x && x.toMillis ? x.toMillis() : (+x || 0);
+// (18/12) مفتاح الاسم موحّد (أ/إ/آ=ا، ى=ي، ة=ه، مسافات) — «احمد على» و«أحمد علي» نفس المندوب (قبل كده اختلاف الكتابة = ⚪ وهو شغّال)
+const nk = s => nm(s).toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ');
+const lHm = ms => new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
+const lDur = mn => mn >= 60 ? Math.floor(mn / 60) + ' س ' + (mn % 60) + ' د' : mn + ' د';
 function locRow(d) {
   if (!LIVE.enabled) return '<div class="loc off">⛔ التتبع المباشر متوقف من الإدارة</div>';
-  const l = LOC.get(nm(d).toLowerCase());
-  if (!l || !l.on || l.lat == null) return '<div class="loc off">⚪ التتبع مش شغال عنده (المندوب يشغّله من التطبيق)</div>';
-  const age = Math.max(0, Date.now() - atMs(l.at)), sec = Math.round(age / 1000), mn = Math.round(age / MIN);
+  const l = LOC.get(nk(d)), p = PNG.get(nk(d));
+  const lAt = l && l.on && l.lat != null ? atMs(l.at) : 0, pAt = p ? atMs(p.ping) : 0;
+  const bat = p && p.batt != null && pAt > Date.now() - 30 * MIN && +p.batt <= 20 ? ` · 🔋 ${p.batt}%` : '';
+  // (18/12) آخر إشارة وصلت من غير موقع وأحدث من آخر موقع ← الموبايل شغّال والتطبيق بيبعت، بس اللوكيشن مقفول (مسؤولية المندوب)
+  if (pAt > lAt && Date.now() - pAt <= 10 * MIN) {
+    const sec = Math.round((Date.now() - pAt) / 1000);
+    return `<div class="loc old"><span>📡 الموبايل بيبعت بس <b>اللوكيشن (GPS) مقفول</b> أو التطبيق مش واخد إذن الموقع — آخر إشارة من ${sec >= 90 ? Math.round(sec / 60) + ' د' : sec + ' ث'}${bat}</span>${l && l.lat != null ? `<a href="https://www.google.com/maps?q=${l.lat},${l.lng}" target="_blank" rel="noopener">🗺 آخر مكان</a>` : ''}</div>`;
+  }
+  if (!lAt && !pAt) return '<div class="loc off">⚪ ولا إشارة وصلت من موبايله (التتبع مش متشغّل عنده)</div>';
+  if (!lAt) return `<div class="loc lost"><span>🔴 آخر إشارة وصلت من موبايله الساعة ${lHm(pAt)} (من ${lDur(Math.round((Date.now() - pAt) / MIN))}) — ومن ساعتها مبعتش حاجة</span></div>`;
+  const age = Math.max(0, Date.now() - lAt), sec = Math.round(age / 1000), mn = Math.round(age / MIN);
   const cls = age <= 210e3 ? 'live' : age <= 10 * MIN ? 'old' : 'lost';
-  const txt = cls === 'live' ? `🟢 مباشر · آخر تحديث من ${sec} ث` : cls === 'old' ? `🟡 آخر موقع من ${mn} د` : `🔴 فقدنا الإشارة من ${mn >= 60 ? Math.floor(mn / 60) + ' س ' + (mn % 60) + ' د' : mn + ' د'} (الموبايل اتقفل أو النت واقع)`;
-  return `<div class="loc ${cls}"><span>${txt}</span><a href="https://www.google.com/maps?q=${l.lat},${l.lng}" target="_blank" rel="noopener">🗺 مكانه دلوقتي</a></div>`;
+  const last = Math.max(lAt, pAt);
+  const txt = cls === 'live' ? `🟢 مباشر · آخر تحديث من ${sec} ث${bat}` : cls === 'old' ? `🟡 آخر موقع من ${mn} د${bat}`
+    : `🔴 آخر إشارة وصلت من موبايله الساعة ${lHm(last)} (من ${lDur(Math.round((Date.now() - last) / MIN))}) — ومن ساعتها مبعتش حاجة: التطبيق اتقفل أو النت فاصل عنده`;
+  return `<div class="loc ${cls}"><span>${txt}</span><a href="https://www.google.com/maps?q=${l.lat},${l.lng}" target="_blank" rel="noopener">🗺 ${cls === 'lost' ? 'آخر مكان' : 'مكانه دلوقتي'}</a></div>`;
 }
 
 /* (7/11، طلبه) الجاري توصيلها متقسمة بكل مندوب + زرار إخفاء/إظهار لكل مندوب (بيتحفظ على الجهاز) */
@@ -1054,7 +1068,8 @@ function attachLive() {
     DRIVERS = s.docs.map(d => ({ id: d.id, ...d.data() }));
     safeRender();
   }, e => toast('قايمة المناديب: ' + (e.code || e.message))));
-  UNSUB.push(onSnapshot(collection(DB, 'deliv_loc'), s => { LOC = new Map(s.docs.map(d => [nm(d.data().name || d.id).toLowerCase(), d.data()])); safeRender(); }, () => { LOC = new Map(); }));
+  UNSUB.push(onSnapshot(collection(DB, 'deliv_loc'), s => { LOC = new Map(s.docs.map(d => [nk(d.data().name || d.id), d.data()])); safeRender(); }, () => { LOC = new Map(); }));
+  UNSUB.push(onSnapshot(collection(DB, 'deliv_ping'), s => { PNG = new Map(s.docs.map(d => [nk(d.data().name || d.id), d.data()])); safeRender(); }, () => { PNG = new Map(); }));   // (18/12) إشارات من غير موقع — قبل نشر القواعد بيفشل في صمت
   UNSUB.push(onSnapshot(doc(DB, 'deliv_cfg', 'live'), s => { LIVE = { enabled: !s.exists() || s.data().enabled !== false }; safeRender(); }, () => { }));
   UNSUB.push(onSnapshot(doc(DB, 'deliv_cfg', 'track'), s => { TRK = { enabled: !s.exists() || s.data().enabled !== false }; safeRender(); }, () => { }));
 }

@@ -507,6 +507,14 @@ service cloud.firestore {
                     && request.resource.data.lng >= -180 && request.resource.data.lng <= 180;
       allow delete: if isAdmin();
     }
+    // (18/12) إشارة وصلت من موبايل المندوب من غير موقع (GPS مقفول): الـ Worker بيسجّل وقتها + البطارية — الشاشة بتفرّق بين «مبعتش خالص» و«بيبعت من غير لوكيشن»
+    match /deliv_ping/{id} {
+      allow read:   if isAdmin() || isViewer() || isCashier();
+      allow create, update: if isTracker()
+                    && request.resource.data.keys().hasOnly(['name', 'ping', 'why', 'batt'])
+                    && request.resource.data.name is string && request.resource.data.ping is number
+                    && request.resource.data.why is string;
+    }
     // (14/11) موقع العميل المحفوظ: deliv_places/{رقم العميل في فارما فلاي} = آخر مكان سلّم فيه مندوب لنفس العميل (بيتكتب بعد التسليم بالموقع).
     // أي مندوب يقدر يقرا عميل واحد بالـ id (get) — مفيش قايمة العملاء كلها (list للأدمن وصاحب الصيدلية بس). المندوب بيكتب لأوردر هو مندوبه ونفس العميل.
     match /deliv_places/{id} {
