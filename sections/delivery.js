@@ -672,10 +672,10 @@ function outGroups(act, cardArr) {
   act.forEach((o, n) => { if (o.driverName) { if (!g.has(o.driverName)) { g.set(o.driverName, []); os.set(o.driverName, []); } g.get(o.driverName).push(cardArr[n]); os.get(o.driverName).push(o); } });
   return [...g.entries()].sort((x, y) => String(x[0]).localeCompare(String(y[0]), 'ar')).map(([d, cs]) => {
     const h = HID.has(d);
-    // (19/12، طلبه) لو معاه أكتر من أوردر: الكاش اللي معاه من الأوردرات اللي سلّمها للعملاء (فيزا/فودافون كاش مش معاه) + إجمالي أوردراته
-    const ol = os.get(d), dl = ol.filter(o => o.deliveredAt), cash = dl.filter(o => !o.isVisa && !o.isVodafoneCash).reduce((t, o) => t + (+o.orderValue || 0), 0);
-    const tot = ol.reduce((t, o) => t + (+o.orderValue || 0), 0);
-    const money = ol.length > 1 ? `<span class="dgm" title="الكاش اللي معاه من الأوردرات اللي سلّمها للعملاء (من غير فيزا وفودافون كاش)">💵 معاه ${N(cash)} ج <small>سلّم ${dl.length} من ${ol.length} · إجمالي ${N(tot)} ج</small></span>` : '';
+    // (19/12، طلبه) لو معاه أكتر من أوردر: إجمالي الفلوس اللي معاه من كل أوردراته (سلّم على التطبيق أو لأ) — الفيزا/فودافون كاش مش في إيده فبتظهر لوحدها
+    const ol = os.get(d), isE = o => o.isVisa || o.isVodafoneCash, sum = a => a.reduce((t, o) => t + (+o.orderValue || 0), 0);
+    const cash = sum(ol.filter(o => !isE(o))), el = sum(ol.filter(isE));
+    const money = ol.length > 1 ? `<span class="dgm" title="مجموع قيمة كل الأوردرات اللي معاه دلوقتي (من غير فيزا وفودافون كاش)">💵 معاه ${N(cash)} ج${el ? ` <small>+ ${N(el)} ج فيزا/فودافون</small>` : ''}</span>` : '';
     return `<div class="dgrp"><button type="button" class="dgh" data-hid="${esc(d)}"><b>🛵 ${esc(nm(d))}</b> <span class="pill">${cs.length}</span>${money}<span class="dgt">${h ? '👁 إظهار' : '🙈 إخفاء'}</span></button>${locRow(d)}${h ? '' : `<div class="tiles">${cs.join('')}</div>`}</div>`;
   }).join('');
 }
