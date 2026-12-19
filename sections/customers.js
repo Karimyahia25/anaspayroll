@@ -6,7 +6,7 @@
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, setDoc, collection, addDoc, deleteDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getDoc, getDocs } from "./rc.js?v=1";
+import { getDoc, getDocs } from "./rc.js?v=2";
 
 import { pickTip, tipText, tipById } from "./tips.js?v=7";
 
@@ -165,7 +165,7 @@ const logCacheSave = () => { if (!LOG_ALL) return; try { localStorage.setItem(LO
 async function loadAllLog() {
   const cut = addDays(today(), -LOG_DAYS), uid = logUid();
   let c = null; try { c = JSON.parse(localStorage.getItem(LOGC_KEY) || 'null'); } catch (e) {}
-  const ok = !!(c && c.u && c.u === uid && c.days === LOG_DAYS && c.fullDay === today() && Array.isArray(c.rows) && c.lastAt);
+  const ok = !!(c && c.u && c.u === uid && c.days === LOG_DAYS && c.fullDay >= addDays(today(), -6) && Array.isArray(c.rows) && c.lastAt);
   let rows;
   if (ok) {                                                    // تدريجي: الجديد بس
     const since = new Date(new Date(c.lastAt).getTime() - LOGC_OVERLAP).toISOString();
@@ -173,7 +173,7 @@ async function loadAllLog() {
     const byId = new Map(c.rows.map(r => [r._id, r])); fresh.forEach(r => byId.set(r._id, r));
     rows = [...byId.values()].filter(r => r.day >= cut);
     LOGC = { fullDay: c.fullDay };
-  } else {                                                     // أول فتحة النهارده: السجل كله
+  } else {                                                     // (19/12) قراية كاملة مرة في الأسبوع بس
     rows = (await getDocs(query(collection(DB, 'crm_log'), where('day', '>=', cut)))).docs.map(d => ({ _id: d.id, ...d.data() }));
     LOGC = { fullDay: today() };
   }

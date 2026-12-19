@@ -8,7 +8,7 @@
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, orderBy, limit, where, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getDoc, getDocs, onSnapshot } from "./rc.js?v=1";
+import { getDoc, getDocs, onSnapshot } from "./rc.js?v=2";
 import { DCFG_DEFAULT, loadDcfg, tools } from "./dcfg.js?v=1";   // (4/12) إعدادات الدليفري من لوحة التحكم
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1088,22 +1088,24 @@ function tick() {
 function subDone() {   // اللي اتسلّم من 9 الصبح (اليوم التشغيلي الحالي) — بيتجدد لما اليوم يتغير
   if (UDONE) UDONE();
   ST.liveDay = opDay(Date.now());
-  UDONE = onSnapshot(query(collection(DB, 'deliv_orders'), where('endTime', '>=', cairoStart(ST.liveDay))), s => {
+  UDONE = onSnapshot(query(collection(DB, 'deliv_orders'), where('endTime', '>=', cairoStart(ST.liveDay))), META, fromServer(s => {
     DONE = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); rebuild(); safeRender();
-  }, e => toast('أوردرات النهارده: ' + (e.code || e.message)));
+  }), e => toast('أوردرات النهارده: ' + (e.code || e.message)));
 }
 
 /* (27/11) توفير حصة Firebase: كل شاشة مفتوحة بتستقبل كل كتابة (أوردر/موقع مندوب). الأدمن والمشاهد لو التبويب اتخبّى 10 دقايق ← بنفصل الاشتراكات، وأول ما يرجعوا بنوصل تاني.
    الكاشير مبيتفصلش أبداً (محتاج تنبيه الأوردر الجديد حتى والشاشة في الخلفية). */
 let PAUSED = false, HIDE_T = null;
 const PAUSE_AFTER = 10 * 60e3;
+const fromServer = f => { let ok = false; return s => { if (!ok && s.metadata.fromCache) return; ok = true; f(s); }; };   // (19/12) أول نسخة من السيرفر مش من كاش الجهاز
+const META = { includeMetadataChanges: true };
 const fail = e => { ROOT.innerHTML = `<div class="banner bad">مقدرتش أقرا الدليفري: ${esc(e.code || e.message)}${e.code === 'permission-denied' ? ' — حط قواعد Firebase الجديدة الأول' : ''}</div>`; };
 function detachLive() { UNSUB.forEach(u => u()); UNSUB = []; if (UDONE) { UDONE(); UDONE = null; } }
 function attachLive() {
   detachLive();
-  UNSUB.push(onSnapshot(query(collection(DB, 'deliv_orders'), where('status', '==', 'PENDING')), s => {
+  UNSUB.push(onSnapshot(query(collection(DB, 'deliv_orders'), where('status', '==', 'PENDING')), META, fromServer(s => {
     OPEN = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); READY = 1; checkDelivered(); checkNew(); rebuild(); safeRender();
-  }, fail));
+  }), fail));
   subDone();
   UNSUB.push(onSnapshot(collection(DB, 'deliv_drivers'), s => {
     DRIVERS = s.docs.map(d => ({ id: d.id, ...d.data() }));

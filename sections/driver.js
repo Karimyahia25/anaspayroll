@@ -325,7 +325,8 @@ export function mountDriver(root, { db, driverName, uid }) {
     root.querySelectorAll('[data-trk]').forEach(b => b.onclick = () => (TON ? stopTrack() : startTrack()));
   }
 
-  onSnapshot(query(collection(db, 'deliv_orders'), where('driverName', '==', driverName), where('status', '==', 'PENDING')), snap => {
+  onSnapshot(query(collection(db, 'deliv_orders'), where('driverName', '==', driverName), where('status', '==', 'PENDING')), { includeMetadataChanges: true }, snap => {
+    if (!READY && snap.metadata.fromCache) return;   // (19/12) أول نسخة من السيرفر — وإلا الأوردرات القديمة ترن كأنها جديدة
     ORDERS = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     const ids = new Set(ORDERS.map(o => o.id));
     if (SEEN) { const fresh = ORDERS.filter(o => !SEEN.has(o.id)); if (fresh.length) newOrderAlert(fresh); }

@@ -48,7 +48,10 @@ if (document.readyState !== 'loading') setTimeout(paint, 500); else document.add
 export async function getDoc(ref) { const s = await _getDoc(ref); count(label(ref, 'get'), 1); return s; }
 export async function getDocs(q) { const s = await _getDocs(q); count(label(q, 'getDocs'), s.size || 1); return s; }
 export function onSnapshot(q, a, b, c) {
-  if (typeof a !== 'function') return _onSnapshot(q, a, b, c);
   const lab = label(q, 'listen');
-  return _onSnapshot(q, s => { count(lab, typeof s.docChanges === 'function' ? s.docChanges().length : 1); a(s); }, b);
+  // النسخة اللي جاية من كاش الجهاز مش بتتحسب قراءة
+  const wrap = f => s => { if (!(s.metadata && s.metadata.fromCache)) count(lab, typeof s.docChanges === 'function' ? s.docChanges().length : 1); f(s); };
+  if (typeof a === 'function') return _onSnapshot(q, wrap(a), b);
+  if (typeof b === 'function') return _onSnapshot(q, a, wrap(b), c);
+  return _onSnapshot(q, a, b, c);
 }
