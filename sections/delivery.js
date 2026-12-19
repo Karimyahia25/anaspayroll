@@ -142,7 +142,9 @@ function css() {
 :is(#adm,#delivery,#emp) .delwrap .tile .ib{display:flex;gap:6px}
 :is(#adm,#delivery,#emp) .delwrap .tile .tbtn .pp{width:100%;min-height:34px;background:#fffbeb;color:#92400e;border:1px solid #fcd34d;border-radius:9px;font-size:13px;font-weight:800;padding:4px;box-shadow:none;cursor:pointer}
 :is(#adm,#delivery,#emp) .delwrap .pstb{background:#fffbeb;border:1px solid #fcd34d;color:#78350f;border-radius:10px;padding:6px 10px;margin:4px 0 6px;font-size:13px;font-weight:700;line-height:1.7}
-:is(#adm,#delivery,#emp) .delwrap .psth{margin:16px 0 8px;padding-top:10px;border-top:2px dashed #fcd34d;color:#92400e}
+:is(#adm,#delivery,#emp) .delwrap .pstbn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin:14px 0 8px;min-height:52px;padding:10px 14px;background:#f97316;color:#fff;border:0;border-radius:14px;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 4px 12px rgba(249,115,22,.3);text-align:right}
+:is(#adm,#delivery,#emp) .delwrap .pstbn:hover{background:#ea580c}
+:is(#adm,#delivery,#emp) .delwrap .pstbn small{font-size:13px;font-weight:700;opacity:.95}
 :is(#adm,#delivery,#emp) .delwrap .tile .ib button{flex:1;min-height:34px;padding:4px;border-radius:9px;font-size:15px;box-shadow:none;border:1px solid #e2e8f0;background:#f8fafc;color:#334155}
 :is(#adm,#delivery,#emp) .delwrap .dlay{display:grid;gap:20px;grid-template-columns:1fr;align-items:start}
 @media(min-width:1024px){:is(#adm,#delivery,#emp) .delwrap .dlay{grid-template-columns:5fr 6fr}}
@@ -599,7 +601,7 @@ function liveHtml(act) {
       <div class="pane need" id="needSec"><h3><span>🧾 مستنية تأكيد المندوب (${needN})</span>${canWrite() && closedNoDrv().length ? `<button type="button" class="ghost sm" style="color:#b91c1c" data-rmclosed>🗑 حذف المقفول في السيستم (${closedNoDrv().length})</button>` : ''}</h3>
         ${needN > 1 ? `<input type="search" id="needQ" value="${esc(ST.needQ || '')}" placeholder="🔎 بحث باسم العميل أو رقم الفاتورة أو العنوان" style="width:100%;margin:0 0 8px;min-height:42px">` : ''}
         ${needN ? `<div class="stack">${needCards.join('')}</div><div class="empty" id="needNone" style="display:none">مفيش أوردر بالاسم ده</div>` : '<div class="empty">مفيش أوردرات مستنية</div>'}
-        ${postN ? `<h3 class="psth"><span>⏸ مؤجلة — العميل أجّل (${postN})</span></h3><div class="stack">${postCards.join('')}</div>` : ''}</div>
+        ${postN ? `<button type="button" class="pstbn" data-posttg aria-expanded="${ST.postOpen ? 'true' : 'false'}"><span>⏸ مؤجلة — العميل أجّل (${postN})</span><small>${ST.postOpen ? '▲ إخفاء' : '▼ اضغط لعرض الأوردرات'}</small></button>${ST.postOpen ? `<div class="stack">${postCards.join('')}</div>` : ''}` : ''}</div>
       <div class="pane"><h3><span>🛵 جاري توصيلها (${outCards.length})</span></h3>
         ${outGroups(act, cardArr) || '<div class="empty">مفيش أوردر جاري توصيله دلوقتي</div>'}</div>
     </div>
@@ -900,6 +902,7 @@ function bind() {
   const cc = $('[data-closecomm]', ROOT); if (cc) cc.onclick = closeComm;
   ROOT.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => remove(b.dataset.rm));
   ROOT.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => postpone(b.dataset.pp));
+  ROOT.querySelectorAll('[data-posttg]').forEach(b => b.onclick = () => { ST.postOpen = !ST.postOpen; render(); });   // (19/12، طلبه) بانر «مؤجلة» برتقالي — بيفتح/يقفل الأوردرات
   ROOT.querySelectorAll('[data-unpost]').forEach(b => b.onclick = () => unpost(b.dataset.unpost));
   ROOT.querySelectorAll('[data-rmclosed]').forEach(b => b.onclick = removeClosed);
   ROOT.querySelectorAll('[data-brn]').forEach(b => b.onclick = () => branchOrder(b.dataset.brn));
