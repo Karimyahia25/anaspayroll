@@ -7,7 +7,7 @@
 // العمولة: بتتخزن على الأوردر وقت التسليم (comm) فتغيير السعر بعدين مبيغيّرش القديم.
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, orderBy, limit, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, orderBy, limit, where, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getDoc, getDocs, onSnapshot } from "./rc.js?v=1";
 import { DCFG_DEFAULT, loadDcfg, tools } from "./dcfg.js?v=1";   // (4/12) إعدادات الدليفري من لوحة التحكم
 
@@ -140,6 +140,9 @@ function css() {
 :is(#adm,#delivery,#emp) .delwrap .tile .tbtn{display:flex;flex-direction:column;gap:6px;margin-top:auto}
 :is(#adm,#delivery,#emp) .delwrap .tile .tbtn .fin{width:100%;min-height:38px;background:#059669;color:#fff;border:0;border-radius:10px;font-size:14px;font-weight:800;padding:6px;box-shadow:none}
 :is(#adm,#delivery,#emp) .delwrap .tile .ib{display:flex;gap:6px}
+:is(#adm,#delivery,#emp) .delwrap .tile .tbtn .pp{width:100%;min-height:34px;background:#fffbeb;color:#92400e;border:1px solid #fcd34d;border-radius:9px;font-size:13px;font-weight:800;padding:4px;box-shadow:none;cursor:pointer}
+:is(#adm,#delivery,#emp) .delwrap .pstb{background:#fffbeb;border:1px solid #fcd34d;color:#78350f;border-radius:10px;padding:6px 10px;margin:4px 0 6px;font-size:13px;font-weight:700;line-height:1.7}
+:is(#adm,#delivery,#emp) .delwrap .psth{margin:16px 0 8px;padding-top:10px;border-top:2px dashed #fcd34d;color:#92400e}
 :is(#adm,#delivery,#emp) .delwrap .tile .ib button{flex:1;min-height:34px;padding:4px;border-radius:9px;font-size:15px;box-shadow:none;border:1px solid #e2e8f0;background:#f8fafc;color:#334155}
 :is(#adm,#delivery,#emp) .delwrap .dlay{display:grid;gap:20px;grid-template-columns:1fr;align-items:start}
 @media(min-width:1024px){:is(#adm,#delivery,#emp) .delwrap .dlay{grid-template-columns:5fr 6fr}}
@@ -391,7 +394,7 @@ function needBanner(o) {   // رسالة على الشاشة دقيقة وتخت
 }
 function needWatch() {
   if (ROLE !== 'cashier' || ST.mute || NEED_MUTE || !audioOn()) return;
-  const now = Date.now(), noDrv = [...OPEN.values()].filter(o => !o.driverName && o.status === 'PENDING');
+  const now = Date.now(), noDrv = [...OPEN.values()].filter(o => !o.driverName && o.status === 'PENDING' && !isPost(o));
   SYS_LAST.forEach((_, id) => { if (!noDrv.some(o => o.id === id)) SYS_LAST.delete(id); });
   const open = noDrv.filter(o => !o.posEndTime && now - (o.startTime || now) >= NEED_FIRST);                       // مستني مندوب من 5 دقايق
   const closed = noDrv.filter(o => o.posEndTime && now - o.posEndTime >= NEED_FIRST && now - (SYS_LAST.get(o.id) || 0) >= NEED_MS);   // اتقفل في فارما فلاي من 5 دقايق
@@ -425,6 +428,7 @@ function suggestZone(district) { return T.suggest(district); }   // (4/12) ال�
 const rebuild = () => { const m = new Map(OPEN); DONE.forEach((v, k) => m.set(k, v)); ORDERS = [...m.values()]; };
 const findOrder = id => ORDERS.find(o => o.id === id) || HIST.find(o => o.id === id);
 const active = () => ORDERS.filter(o => o.status === 'PENDING').sort((a, b) => b.startTime - a.startTime);   // (5/11، طلبه) الجديد فوق والقديم تحت
+const isPost = o => !o.driverName && !!(o.postponed && o.postponed.at);   // (19/12، طلبه) العميل أجّل: الأوردر رجع من غير مندوب وبيستنى في قسم «مؤجلة» (مفيش صفارة ولا تنبيه ولا حذف المقفول)
 // كل اللي اتسلّم: الفترة المحمّلة + الحي (الحي بيكسب)
 const pool = () => { const m = new Map(); HIST.forEach(o => m.set(o.id, o)); ORDERS.forEach(o => { if (o.status === 'COMPLETED') m.set(o.id, o); }); return [...m.values()].filter(o => o.status === 'COMPLETED' && o.endTime && o.driverName); };
 const drvList = () => { const s = new Set(DRIVERS.map(d => d.name)); ORDERS.forEach(o => o.driverName && s.add(o.driverName)); HIST.forEach(o => o.driverName && s.add(o.driverName)); return [...s]; };
@@ -557,7 +561,7 @@ function formHtml() {
 const muteLbl = () => ST.mute ? '🔇 الصوت مكتوم' : audioOn() ? '🔊 الصوت مفعل' : '🔈 اضغط هنا لتفعيل الصوت';
 function liveHtml(act) {
   const now = Date.now(), bm = batchMap(ORDERS.filter(o => o.driverName && now - t0(o) < 36 * 3600e3), now);
-  const needN = act.filter(o => !o.driverName).length;
+  const needN = act.filter(o => !o.driverName && !isPost(o)).length, postN = act.filter(isPost).length;
   const lateN = act.filter(o => o.driverName && !o.deliveredAt && !isOut(o) && now - o.startTime >= PROMISE).length;
   const cardArr = act.map(o => {
     if (!o.driverName) return asgCard(o, now);
@@ -584,17 +588,18 @@ function liveHtml(act) {
       <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
       <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}${o.posEndTime ? '<span class="nt" title="اتقفل في السيستم">✅</span>' : ''}${placeChip(o)}</div>
-      ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">✔ تسليم</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
+      ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">✔ تسليم</button><button type="button" class="pp" data-pp="${o.id}" title="العميل طلب يأجّل — الأوردر يتشال من المندوب ويروح «مؤجلة»">⏸ العميل أجّل</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
   });
-  const outCards = [], needCards = [];
-  act.forEach((o, n) => (o.driverName ? outCards : needCards).push(cardArr[n]));
+  const outCards = [], needCards = [], postCards = [];
+  act.forEach((o, n) => (o.driverName ? outCards : isPost(o) ? postCards : needCards).push(cardArr[n]));
   return `<div class="topbar">${canWrite() ? `<button type="button" class="newbar" data-new><span>➕ تسجيل أوردر جديد</span><small>للأوردر اللي ملوش فاتورة</small></button>` : ''}<button type="button" class="newbar comm" data-comm><span>💰 عمولة الدليفري</span><small>اضغط لعرض عمولة كل مندوب</small></button></div>
-    <div class="lhead"><div><h2 style="display:inline">الأوردرات النشطة حالياً</h2><span class="pill">${act.length - needN} جاري توصيلها</span>${needN ? `<span class="pill am" data-goneed style="cursor:pointer">🧾 ${needN} محتاج مندوب ↓</span>` : ''}${lateN ? `<span class="pill red">⚠ ${lateN} عدّى 30 دقيقة من الفاتورة</span>` : ''}</div>
+    <div class="lhead"><div><h2 style="display:inline">الأوردرات النشطة حالياً</h2><span class="pill">${act.length - needN - postN} جاري توصيلها</span>${needN ? `<span class="pill am" data-goneed style="cursor:pointer">🧾 ${needN} محتاج مندوب ↓</span>` : ''}${postN ? `<span class="pill" style="background:#fef3c7;color:#92400e">⏸ ${postN} مؤجل</span>` : ''}${lateN ? `<span class="pill red">⚠ ${lateN} عدّى 30 دقيقة من الفاتورة</span>` : ''}</div>
       <span>${ROLE === 'cashier' ? `<button class="sndb ${NEED_MUTE ? 'off' : ''}" data-mutend>${needMuteLbl()}</button> ` : ''}<button class="sndb ${ST.mute ? 'off' : ''}" data-mute>${muteLbl()}</button>${isAdm() ? ` <button class="sndb ${TRK.enabled ? '' : 'off'}" data-trk title="لما يتوقف: المندوب بيسلّم من غير ما يتسجل مكانه">${TRK.enabled ? '📍 موقع التسليم شغال — إيقاف' : '📍 موقع التسليم متوقف — تشغيل'}</button> <button class="sndb ${LIVE.enabled ? '' : 'off'}" data-live title="تشغيل/إيقاف التتبع المباشر لكل المناديب">${LIVE.enabled ? '🛰 التتبع المباشر شغال — إيقاف' : '🛰 التتبع المباشر متوقف — تشغيل'}</button>` : ''}</span></div>
     <div class="split">
       <div class="pane need" id="needSec"><h3><span>🧾 مستنية تأكيد المندوب (${needN})</span>${canWrite() && closedNoDrv().length ? `<button type="button" class="ghost sm" style="color:#b91c1c" data-rmclosed>🗑 حذف المقفول في السيستم (${closedNoDrv().length})</button>` : ''}</h3>
         ${needN > 1 ? `<input type="search" id="needQ" value="${esc(ST.needQ || '')}" placeholder="🔎 بحث باسم العميل أو رقم الفاتورة أو العنوان" style="width:100%;margin:0 0 8px;min-height:42px">` : ''}
-        ${needN ? `<div class="stack">${needCards.join('')}</div><div class="empty" id="needNone" style="display:none">مفيش أوردر بالاسم ده</div>` : '<div class="empty">مفيش أوردرات مستنية</div>'}</div>
+        ${needN ? `<div class="stack">${needCards.join('')}</div><div class="empty" id="needNone" style="display:none">مفيش أوردر بالاسم ده</div>` : '<div class="empty">مفيش أوردرات مستنية</div>'}
+        ${postN ? `<h3 class="psth"><span>⏸ مؤجلة — العميل أجّل (${postN})</span></h3><div class="stack">${postCards.join('')}</div>` : ''}</div>
       <div class="pane"><h3><span>🛵 جاري توصيلها (${outCards.length})</span></h3>
         ${outGroups(act, cardArr) || '<div class="empty">مفيش أوردر جاري توصيله دلوقتي</div>'}</div>
     </div>
@@ -673,7 +678,8 @@ function asgCard(o, now) {
   const a = ASG[o.id] || {}, min = Math.floor((now - o.startTime) / MIN), drs = drvList(), sug = suggestZone(o.district), zsel = a.zone !== undefined ? a.zone : sug;
   const dly = o.importedAt ? `<span>⏱ نزل بعد ${Math.max(0, Math.round((o.importedAt - o.startTime) / 1000))} ث</span>` : '';
   return `<div class="oc asg" data-id="${o.id}" data-start="${o.startTime}" data-bs="${o.startTime}" data-th="${LATE_SINGLE}" data-out="0" data-batch="0">
-    <div class="asgh"><h4>${esc(nm(o.customerName) || 'عميل بدون اسم')}</h4><span class="bg bat">من السيستم #${o.posId || ''}</span></div>${telHtml(o)}
+    <div class="asgh"><h4>${esc(nm(o.customerName) || 'عميل بدون اسم')}</h4><span class="bg bat">${o.source === 'pos' ? 'من السيستم #' + (o.posId || '') : 'يدوي'}</span></div>${telHtml(o)}
+    ${isPost(o) ? `<div class="pstb">⏸ العميل أجّل · ${dateStr(o.postponed.at)} ${timeStr(o.postponed.at)}${o.postponed.drv ? ` · كان مع ${esc(nm(o.postponed.drv))}` : ''}${o.postponed.by ? ` · سجّله ${esc(o.postponed.by)}` : ''}${o.postponed.note ? `<br>📝 ${esc(o.postponed.note)}` : ''}</div>` : ''}
     ${o.items ? `<details class="itm" data-itm="${o.id}" ${(ST.itmOpen || {})[o.id] ? 'open' : ''} style="margin:4px 0 6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px"><summary style="cursor:pointer;font-weight:700;font-size:13px">🧾 أصناف الفاتورة (${o.items.split('\n').length})</summary><div style="font-size:13px;line-height:1.9;margin-top:4px;direction:ltr;text-align:left">${o.items.split('\n').map(l => `<div>${esc(l)}</div>`).join('')}</div></details>` : ''}
     <div class="asgm">${o.district ? `<span>🏠 ${esc(o.district)}</span>` : ''}${o.employeeName ? `<span>👤 الموظف: ${esc(nm(o.employeeName))}</span>` : ''}${o.posEndTime ? `<span class="okc">✅ اتقفل في السيستم ${timeStr(o.posEndTime)}</span>` : ''}${placeChip(o)}</div>
     <div class="asgm asgt2">${dly}<span data-bd>🕒 منذ ${min} د</span><span>📅 ${dateStr(o.startTime)} · ${timeStr(o.startTime)}</span></div>
@@ -684,7 +690,7 @@ function asgCard(o, now) {
       <button type="button" class="brnbtn" data-brn="${o.id}">🏷 خصم عميل (من الفرع)</button>
       <div class="zones" data-asz="${o.id}">
         ${zoneBtns(zsel, 'az', false)}</div>
-      <div class="btns"><button class="fin tq" data-asgo="${o.id}">🛵 تأكيد وبدء التوصيل</button><button class="del rd" data-rm="${o.id}">🗑 حذف</button></div></div>` : ''}</div>`;
+      <div class="btns"><button class="fin tq" data-asgo="${o.id}">🛵 تأكيد وبدء التوصيل</button><button class="del rd" data-rm="${o.id}">🗑 حذف</button></div>${isPost(o) ? `<button type="button" class="lnk" data-unpost="${o.id}" style="margin-top:8px">↩ رجّعه لقايمة «مستنية تأكيد المندوب»</button>` : ''}</div>` : ''}</div>`;
 }
 
 async function assign(id) {
@@ -697,6 +703,7 @@ async function assign(id) {
   let who = 'المدير';
   if (!isAdm()) { who = await askWho(`مين اللي بيأكّد الأوردر ده على المندوب ${nm(a.drv)}؟`); if (!who) return; }   // (14/11، طلبه) اسم اللي أكّد الأوردر على المندوب بيتسجّل على الأوردر
   const data = { driverName: a.drv, zone, assignedAt: Date.now(), zoneSug: sug, confirmedBy: who };
+  if (o.postponed) data.postponed = deleteField();   // (19/12) كان مؤجل والعميل طلبه ← خروج جديد
   if (loc) data.custLoc = loc;
   const nts = String(a.notes || '').trim().slice(0, 300); if (nts) data.notes = nts;   // (18/12، طلبه) ملاحظات وقت التأكيد — بتظهر للمندوب في التطبيق وفي الريسيت   // assignedAt = لحظة خروج المندوب · zoneSug = اللي اقترحه البرنامج (لقياس دقته)
   if (o.posEndTime) Object.assign(data, { status: 'COMPLETED', endTime: o.posEndTime, endSource: 'pos', comm: commFor(zone) });   // الكاشير قفل التوصيل في السيستم قبل ما نحدد المندوب
@@ -705,6 +712,27 @@ async function assign(id) {
     logAct('assign', { ...o, ...data }, { who: isAdm() ? 'admin' : (localStorage.getItem('del_emp') || '') });
     toast(o.posEndTime ? 'اتسجّل واتقفل (اتقفل في السيستم) ✔' : 'الأوردر بدأ 🛵');
   } catch (e) { toast('مقدرتش: ' + (e.code || e.message)); }
+}
+
+/* (19/12، طلبه) المندوب كلّم العميل والعميل أجّل: الأوردر بيتشال من المندوب (driverName = '') ويروح قسم «مؤجلة» بالسبب/الميعاد —
+   وقت ما العميل يطلبه: «تأكيد وبدء التوصيل» تاني (خروج جديد) أو «رجّعه» لقايمة التأكيد. القيمة والمنطقة ووقت الخروج القديم زي ما هم (القواعد). */
+async function postpone(id) {
+  const o = findOrder(id); if (!o || !o.driverName) return;
+  let who = 'المدير';
+  if (!isAdm()) { who = await askWho(`مين اللي بيسجّل إن العميل ${nm(o.customerName) || ''} أجّل؟`); if (!who) return; }
+  const note = window.prompt('العميل أجّل — اكتب السبب أو الميعاد اللي عايزه (اختياري):', '');
+  if (note === null) return;
+  const data = { driverName: '', postponed: { at: Date.now(), by: who, drv: o.driverName, note: String(note).trim().slice(0, 200) } };
+  try {
+    await updateDoc(doc(DB, 'deliv_orders', id), data); beep(520, 1); render();
+    logAct('postpone', { ...o, ...data }, { who: isAdm() ? 'admin' : who });
+    toast('⏸ اتنقل لـ «مؤجلة» — ومش على المندوب دلوقتي');
+  } catch (e) { toast('مقدرتش: ' + (e.code || e.message)); }
+}
+async function unpost(id) {
+  const o = findOrder(id); if (!o) return;
+  try { await updateDoc(doc(DB, 'deliv_orders', id), { postponed: deleteField() }); render(); logAct('unpost', o, { who: isAdm() ? 'admin' : (localStorage.getItem('del_emp') || '') }); toast('↩ رجع لقايمة التأكيد'); }
+  catch (e) { toast('مقدرتش: ' + (e.code || e.message)); }
 }
 
 // عمولة الدليفري باليوم: الأوردرات اللي اتسلّمت خارج المعمورة في اليوم ده، لكل مندوب (المبلغ = comm المتخزن على كل أوردر)
@@ -793,7 +821,7 @@ function filterBar() {
 
 /* ---------- سجل التغييرات (deliv_log) — للأدمن وصاحب الصيدلية، بيتسحب عند الفتح بس (150 سطر) ---------- */
 let AUD = null;
-const AUD_ACT = { assign: 'تعيين مندوب', edit: 'تعديل', delete: 'حذف', branch: 'خصم عميل' }, AUD_F = { driverName: 'المندوب', zone: 'المنطقة', orderValue: 'القيمة', customerName: 'العميل', notes: 'ملاحظات', isVisa: 'فيزا', isVodafoneCash: 'فودافون كاش', changeGiven: 'الفكة', employeeName: 'الموظف', comm: 'العمولة', assignedAt: 'خروج المندوب' };
+const AUD_ACT = { assign: 'تعيين مندوب', edit: 'تعديل', delete: 'حذف', branch: 'خصم عميل', postpone: '⏸ العميل أجّل', unpost: '↩ رجع للتأكيد' }, AUD_F = { driverName: 'المندوب', zone: 'المنطقة', orderValue: 'القيمة', customerName: 'العميل', notes: 'ملاحظات', isVisa: 'فيزا', isVodafoneCash: 'فودافون كاش', changeGiven: 'الفكة', employeeName: 'الموظف', comm: 'العمولة', assignedAt: 'خروج المندوب' };
 function audEnsure() {
   if (ST.audLoading || (AUD && Date.now() - AUD.at < 120000)) return;
   ST.audLoading = true;
@@ -815,6 +843,8 @@ function audHtml() {
     const t = tms(r), open = ST.audOpen && ST.audOpen[r.id];
     const det = r.act === 'edit' ? Object.keys(d).map(k => `${AUD_F[k] || k}: ${val(d[k][0])} ← <b>${val(d[k][1])}</b>`).join('<br>') || '—'
       : r.act === 'assign' ? `${esc(nm(o.driverName))} · ${esc(o.zone || '')}${o.endSource === 'pos' ? ' · اتقفل من السيستم' : ''}`
+      : r.act === 'postpone' ? `كان مع ${esc(nm((o.postponed && o.postponed.drv) || ''))}${o.postponed && o.postponed.note ? ' · ' + esc(o.postponed.note) : ''}`
+      : r.act === 'unpost' ? 'رجع لـ «مستنية تأكيد المندوب»'
       : `<button class="chip" data-ao="${r.id}">${open ? 'إخفاء' : 'نسخة المحذوف'}</button>${open ? `<pre dir="ltr" style="white-space:pre-wrap;text-align:left;font-size:11px;margin:6px 0 0">${esc(JSON.stringify(o, null, 1))}</pre>` : ''}`;
     return `<tr${r.act === 'delete' ? ' class="late"' : ''}><td class="l">${t ? dateStr(t) + ' ' + timeStr(t) : '—'}</td><td><span class="tag ${r.act === 'delete' ? 'o' : r.act === 'edit' ? 'b' : 'i'}">${AUD_ACT[r.act] || esc(r.act)}</span></td><td class="l">${esc(r.who || '—')}</td><td class="l">${esc(nm(o.driverName) || '—')} ← ${esc(o.customerName || 'عميل')} · ${M(o.orderValue)}${o.posId ? ` <span class="cu">#${o.posId}</span>` : ''}</td><td class="l" style="white-space:normal;min-width:200px">${det}</td></tr>`;
   }).join('') || '<tr><td colspan="5" class="empty">مفيش تغييرات متسجلة لسه</td></tr>'}</table></div>
@@ -869,6 +899,8 @@ function bind() {
   const mb2 = $('[data-mback2]', ROOT); if (mb2) mb2.onclick = e => { if (e.target === mb2) closeComm(); };
   const cc = $('[data-closecomm]', ROOT); if (cc) cc.onclick = closeComm;
   ROOT.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => remove(b.dataset.rm));
+  ROOT.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => postpone(b.dataset.pp));
+  ROOT.querySelectorAll('[data-unpost]').forEach(b => b.onclick = () => unpost(b.dataset.unpost));
   ROOT.querySelectorAll('[data-rmclosed]').forEach(b => b.onclick = removeClosed);
   ROOT.querySelectorAll('[data-brn]').forEach(b => b.onclick = () => branchOrder(b.dataset.brn));
   ROOT.querySelectorAll('[data-adddrv]').forEach(b => b.onclick = addDrv);
@@ -941,7 +973,7 @@ ${o.customerName || 'عميل'} (${M(o.orderValue)})`)) return;
   } catch (e) { toast('مقدرتش: ' + (e.code || e.message)); }
 }
 // (12/12، طلبه) حذف جماعي: الأوردرات اللي اتقفلت في فارما فلاي (posEndTime) ومحدش أكّد لها مندوب — كل واحد بيتسجل في deliv_log بنسخة كاملة زي الحذف العادي
-const closedNoDrv = () => active().filter(o => !o.driverName && o.posEndTime);
+const closedNoDrv = () => active().filter(o => !o.driverName && o.posEndTime && !isPost(o));
 async function removeClosed() {
   const list = closedNoDrv(); if (!list.length) return;
   const sum = list.reduce((s, o) => s + (o.orderValue || 0), 0), msg = `حذف ${list.length} أوردر اتقفلوا في السيستم من غير مندوب (${M(sum)})`;

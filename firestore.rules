@@ -439,7 +439,8 @@ service cloud.firestore {
                                 && request.resource.data.endTime == request.resource.data.get('posEndTime', -1))))
                     || ((isCashier() || isDelDev()) && resource.data.status == 'PENDING'
                         && request.resource.data.diff(resource.data).affectedKeys()
-                             .hasOnly(['driverName','customerName','employeeName','zone','orderValue','changeGiven','isVisa','isVodafoneCash','notes','endTime','status','assignedAt','endSource','comm','zoneSug','confirmedBy','custLoc'])
+                             .hasOnly(['driverName','customerName','employeeName','zone','orderValue','changeGiven','isVisa','isVodafoneCash','notes','endTime','status','assignedAt','endSource','comm','zoneSug','confirmedBy','custLoc','postponed'])
+                        && (!('postponed' in request.resource.data) || request.resource.data.postponed is map)   // (19/12) العميل أجّل: {at, by, drv, note} — الأوردر بيرجع من غير مندوب لقسم «مؤجلة»
                         && (!('custLoc' in request.resource.data)
                             || (request.resource.data.custLoc is string && request.resource.data.custLoc.matches('https://.*') && request.resource.data.custLoc.size() <= 500))   // (15/11) لينك موقع العميل اللي الكاشير لزقه
                         && (resource.data.driverName == ''
