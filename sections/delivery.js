@@ -108,7 +108,8 @@ function css() {
 :is(#adm,#delivery,#emp) .delwrap h3.sec.need{color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:12px;padding:8px 12px}
 .delwrap .oc.dlv{background:#f0fdf4;border:2px solid #4ade80}.delwrap .dlvb{color:#166534;font-weight:800}.delwrap .mapl{font-size:12px;font-weight:700;color:#0f766e;text-decoration:none;background:#ccfbf1;border-radius:8px;padding:3px 8px}
 .delwrap .loc{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;padding:6px 12px;margin:-4px 0 8px;border-radius:10px;background:#f8fafc;color:#475569}.delwrap .loc a{color:#0f766e;text-decoration:none;min-height:32px;display:inline-flex;align-items:center}.delwrap .loc.live{background:#dcfce7;color:#166534}.delwrap .loc.old{background:#fef3c7;color:#92400e}.delwrap .loc.lost{background:#fee2e2;color:#991b1b}.delwrap .loc.off{font-weight:500}
-.dgm{background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:10px;padding:3px 10px;font-weight:800;font-size:15px;white-space:nowrap}.dgm small{font-weight:600;font-size:12px;color:#15803d;margin-inline-start:4px}
+.dgm{border-radius:8px;padding:2px 8px;font-weight:800;font-size:14px;white-space:nowrap;border:1px solid}.dgm small{font-weight:600;font-size:11.5px;margin-inline-start:3px}
+.dgm.dgA{background:#dbeafe;color:#1e3a8a;border-color:#93c5fd}.dgm.dgB{background:#fef3c7;color:#92400e;border-color:#fcd34d}
 .dgrp{margin-bottom:14px}.dgh{display:flex;align-items:center;gap:8px;width:100%;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px;min-height:44px;margin-bottom:8px;box-shadow:none;color:#1e293b;font-size:15px}.dgh .dgt{margin-inline-start:auto;font-size:12px;color:#475569}
 .mback{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:70;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:18px 12px}
 .mdl{position:relative;width:min(560px,100%);margin:auto}
@@ -672,10 +673,9 @@ function outGroups(act, cardArr) {
   act.forEach((o, n) => { if (o.driverName) { if (!g.has(o.driverName)) { g.set(o.driverName, []); os.set(o.driverName, []); } g.get(o.driverName).push(cardArr[n]); os.get(o.driverName).push(o); } });
   return [...g.entries()].sort((x, y) => String(x[0]).localeCompare(String(y[0]), 'ar')).map(([d, cs]) => {
     const h = HID.has(d);
-    // (19/12، طلبه) لو معاه أكتر من أوردر: إجمالي الفلوس اللي معاه من كل أوردراته (سلّم على التطبيق أو لأ) — الفيزا/فودافون كاش مش في إيده فبتظهر لوحدها
-    const ol = os.get(d), isE = o => o.isVisa || o.isVodafoneCash, sum = a => a.reduce((t, o) => t + (+o.orderValue || 0), 0);
-    const cash = sum(ol.filter(o => !isE(o))), el = sum(ol.filter(isE));
-    const money = ol.length > 1 ? `<span class="dgm" title="مجموع قيمة كل الأوردرات اللي معاه دلوقتي (من غير فيزا وفودافون كاش)">💵 معاه ${N(cash)} ج${el ? ` <small>+ ${N(el)} ج فيزا/فودافون</small>` : ''}</span>` : '';
+    // (19/12، طلبه) لو معاه أكتر من أوردر: مربعين — إجمالي كل اللي معاه + إجمالي اللي سلّمه للعملاء (على التطبيق)
+    const ol = os.get(d), sum = a => a.reduce((t, o) => t + (+o.orderValue || 0), 0), dl = ol.filter(o => o.deliveredAt);
+    const money = ol.length > 1 ? `<span class="dgm dgA" title="مجموع قيمة كل الأوردرات اللي معاه دلوقتي">💰 معاه ${N(sum(ol))} ج</span><span class="dgm dgB" title="مجموع الأوردرات اللي داس عليها «سلّمت» من موبايله">✅ سلّم ${N(sum(dl))} ج <small>(${dl.length} من ${ol.length})</small></span>` : '';
     return `<div class="dgrp"><button type="button" class="dgh" data-hid="${esc(d)}"><b>🛵 ${esc(nm(d))}</b> <span class="pill">${cs.length}</span>${money}<span class="dgt">${h ? '👁 إظهار' : '🙈 إخفاء'}</span></button>${locRow(d)}${h ? '' : `<div class="tiles">${cs.join('')}</div>`}</div>`;
   }).join('');
 }
