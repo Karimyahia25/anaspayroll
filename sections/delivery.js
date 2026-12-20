@@ -110,6 +110,9 @@ function css() {
 .delwrap .loc{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;padding:6px 12px;margin:-4px 0 8px;border-radius:10px;background:#f8fafc;color:#475569}.delwrap .loc a{color:#0f766e;text-decoration:none;min-height:32px;display:inline-flex;align-items:center}.delwrap .loc.live{background:#dcfce7;color:#166534}.delwrap .loc.old{background:#fef3c7;color:#92400e}.delwrap .loc.lost{background:#fee2e2;color:#991b1b}.delwrap .loc.off{font-weight:500}
 .dgm{border-radius:8px;padding:2px 8px;font-weight:800;font-size:14px;white-space:nowrap;border:1px solid}.dgm small{font-weight:600;font-size:11.5px;margin-inline-start:3px}
 .dgm.dgA{background:#dbeafe;color:#1e3a8a;border-color:#93c5fd}.dgm.dgB{background:#fef3c7;color:#92400e;border-color:#fcd34d}
+.tdst{font-size:12.5px;color:#475569;margin:1px 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sres{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}.sres .sr{background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:8px 10px;font-size:13.5px;line-height:1.7}
+.sres .sr.dn{background:#f0fdf4;border-color:#bbf7d0}.sres .sr b{font-size:14.5px}.sres .sr .st{font-weight:700}.sres .sr .no{color:#b45309}.sres .sr .ok{color:#15803d}.sres .srh{font-size:13px;font-weight:800;color:#1e3a8a;margin:2px 0}
 .dgrp{margin-bottom:14px}.dgh{display:flex;align-items:center;gap:8px;width:100%;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px;min-height:44px;margin-bottom:8px;box-shadow:none;color:#1e293b;font-size:15px}.dgh .dgt{margin-inline-start:auto;font-size:12px;color:#475569}
 .mback{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:70;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:18px 12px}
 .mdl{position:relative;width:min(560px,100%);margin:auto}
@@ -580,7 +583,7 @@ function liveHtml(act) {
       <div class="th"><b class="dn">${esc(nm(o.driverName))}</b>${b.batch ? `<span class="bg bat" title="طلعة مجمعة: أوردر ${b.idx} من ${b.size}">🔗 ${b.idx}/${b.size}</span>` : ''}</div>
       <div class="tt"><span class="bd dlvb">✅ سُلّم للعميل ${timeStr(dl)}</span></div>
       <div class="rd"><span data-ride="${t0(o)}">${rideTxt(now - t0(o))}</span><br><span data-wt="${dl}">${wtTxt(now - dl)}</span></div>
-      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}
+      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}${o.district ? `<div class="tdst" title="${esc(o.district)}">🏠 ${esc(o.district)}</div>` : ''}
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
       <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${mp ? `<a class="mapl" href="${mp}" target="_blank" rel="noopener" title="مكان التسليم${o.deliveredLoc.acc ? ' (دقة ±' + o.deliveredLoc.acc + ' م)' : ''}">🗺 مكان التسليم</a>` : `<span class="nt" title="اتسلّم من غير موقع">📍✖</span>`}${placeChip(o)}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}</div>
       ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">💰 استلمت الفلوس — قفل</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
@@ -589,7 +592,7 @@ function liveHtml(act) {
       <div class="th"><b class="dn">${esc(nm(o.driverName))}</b>${b.batch ? `<span class="bg bat" title="طلعة مجمعة: أوردر ${b.idx} من ${b.size}">🔗 ${b.idx}/${b.size}</span>` : ''}</div>
       <div class="tt"><span class="bd ${late ? 'late' : out ? 'out' : warn ? 'warn' : ''}" data-bd>🕒 ${min} د</span><span data-lt class="${late ? 'bg red' : ''}">${late ? '⚠ متأخر' : ''}</span></div>
       <div class="rd" data-rd>خرج من ${ride} د</div>
-      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}
+      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}${o.district ? `<div class="tdst" title="${esc(o.district)}">🏠 ${esc(o.district)}</div>` : ''}
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
       <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}${o.posEndTime ? '<span class="nt" title="اتقفل في السيستم">✅</span>' : ''}${placeChip(o)}</div>
       ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">✔ تسليم</button><button type="button" class="pp" data-pp="${o.id}" title="العميل طلب يأجّل — الأوردر يتشال من المندوب ويروح «مؤجلة»">⏸ العميل أجّل</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
@@ -602,7 +605,7 @@ function liveHtml(act) {
     <div class="split">
       <div class="pane need" id="needSec"><h3><span>🧾 مستنية تأكيد المندوب (${needN})</span>${canWrite() && closedNoDrv().length ? `<button type="button" class="ghost sm" style="color:#b91c1c" data-rmclosed>🗑 حذف المقفول في السيستم (${closedNoDrv().length})</button>` : ''}</h3>
         ${postN ? `<button type="button" class="pstbn" style="margin-top:0" data-posttg aria-expanded="${ST.postOpen ? 'true' : 'false'}"><span>⏸ مؤجلة — العميل أجّل (${postN})</span><small>${ST.postOpen ? '▲ إخفاء' : '▼ اضغط لعرض الأوردرات'}</small></button>${ST.postOpen ? `<div class="stack">${postCards.join('')}</div>` : ''}` : ''}
-        ${needN > 1 ? `<input type="search" id="needQ" value="${esc(ST.needQ || '')}" placeholder="🔎 بحث باسم العميل أو رقم الفاتورة أو العنوان" style="width:100%;margin:0 0 8px;min-height:42px">` : ''}
+        ${needN > 1 || act.length > needN || DONE.size ? `<input type="search" id="needQ" value="${esc(ST.needQ || '')}" placeholder="🔎 بحث باسم العميل أو رقم الفاتورة أو التليفون أو العنوان" style="width:100%;margin:0 0 8px;min-height:42px"><div class="sres" id="needOut"></div>` : ''}
         ${needN ? `<div class="stack">${needCards.join('')}</div><div class="empty" id="needNone" style="display:none">مفيش أوردر بالاسم ده</div>` : '<div class="empty">مفيش أوردرات مستنية</div>'}</div>
       <div class="pane"><h3><span>🛵 جاري توصيلها (${outCards.length})</span></h3>
         ${outGroups(act, cardArr) || '<div class="empty">مفيش أوردر جاري توصيله دلوقتي</div>'}</div>
@@ -865,7 +868,23 @@ function applyNeedQ() {
   const box = $('#needSec', ROOT); if (!box) return;
   const q = nrm((ST.needQ || '').trim()); let shown = 0;
   box.querySelectorAll('.stack > .oc').forEach(c => { const o = findOrder(c.dataset.id), hay = nrm([o && o.customerName, o && o.posId, o && o.district, c.textContent].join(' ')); const ok = !q || hay.includes(q); c.style.display = ok ? '' : 'none'; if (ok) shown++; });
-  const none = $('#needNone', box); if (none) none.style.display = q && !shown ? '' : 'none';
+  // (20/12، طلبه) نفس البحث بيدوّر كمان في الأوردرات اللي طلعت مع مندوب (لسه شغالة أو اتقفلت النهارده): مع مين، من إمتى، وسلّم ولا لا
+  const out = $('#needOut', box), hits = [];
+  if (out && q) {
+    const hay = o => nrm([o.customerName, o.posId, o.district, o.phone, o.driverName, o.zone].join(' '));
+    [...OPEN.values()].filter(o => o.driverName && hay(o).includes(q)).forEach(o => hits.push([o, false]));
+    [...DONE.values()].filter(o => o.driverName && hay(o).includes(q)).sort((a, b) => b.endTime - a.endTime).forEach(o => hits.push([o, true]));
+  }
+  if (out) {
+    const now = Date.now(), ago = t => lDur(Math.max(0, Math.round((now - t) / MIN)));
+    out.innerHTML = hits.length ? `<div class="srh">🛵 طلعت مع مندوب (${hits.length})</div>` + hits.slice(0, 15).map(([o, done]) => {
+      const st = done ? (o.deliveredAt ? `<span class="st ok">✅ سلّمه للعميل الساعة ${timeStr(o.deliveredAt)}</span> · اتقفل الساعة ${timeStr(o.endTime)}` : `<span class="st ok">✅ اتقفل (اتسلّم) الساعة ${timeStr(o.endTime)}</span> <small>(ما داسش «سلّمت» على الموبايل)</small>`)
+        : o.deliveredAt ? `<span class="st ok">✅ سلّمه للعميل الساعة ${timeStr(o.deliveredAt)} (من ${ago(o.deliveredAt)})</span> — لسه الكاشير ما قفلش`
+        : `<span class="st no">⏳ لسه ما سلّمش على الموبايل</span> — برا بقاله ${ago(t0(o))}`;
+      return `<div class="sr ${done ? 'dn' : ''}"><b>${esc(nm(o.customerName) || 'عميل بدون اسم')}</b>${o.posId ? ` · فاتورة #${esc(o.posId)}` : ''} · ${M(o.orderValue)}${o.phone ? ` · <span dir="ltr">📞 ${esc(o.phone)}</span>` : ''}${o.district ? ` · 🏠 ${esc(o.district)}` : ''}<br>🛵 طلع مع <b>${esc(nm(o.driverName))}</b> الساعة ${timeStr(t0(o))}${done ? '' : ` (من ${ago(t0(o))})`}<br>${st}</div>`;
+    }).join('') : '';
+  }
+  const none = $('#needNone', box); if (none) none.style.display = q && !shown && !hits.length ? '' : 'none';
 }
 function bind() {
   const nq = $('#needQ', ROOT); if (nq) nq.oninput = () => { ST.needQ = nq.value; applyNeedQ(); };
