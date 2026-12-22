@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-19-E</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-22-A</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -513,12 +513,12 @@ function parseBook(wb){
   }));
   const W = { h:0.35, t:0.25, p:0.20, c:0.20 };   // (17/11، قراره) وسيط الفاتورة اتشال، ومكانه تواصل العملاء 25٪
   /* XICLAV: 10٪ لحد 24/10 و20٪ من 25/10/2026 (قرار د. يحيى 30/10) — بيتقري من دليل_وافتراضات لو موجود */
-  const RATES = { gen:0.10, xic:0.10, neb:0.10, xic2:0.20, xicFrom:new Date(2026, 9, 25) };
+  const RATES = { gen:0.10, xic:0.10, neb:0.10, xic2:0.20, xicFrom:new Date(2026, 9, 25), ulc:null };   // ulc = ULCEZOLE 60MG (22/12، قراره: 20٪) — لو مش في الدليل بياخد العامة
   let xicFromRaw = null;
   const pick = [['وزن المبيعات لكل ساعة عمل', v => W.h = v], ['وزن تواصل العملاء', v => W.t = v],
     ['وزن نسبة قيمة البوشينج', v => W.p = v], ['وزن نسبة تسجيل اسم العميل', v => W.c = v],
     ['عمولة البوشينج العامة', v => RATES.gen = v], ['عمولة XICLAVE', v => RATES.xic = v],
-    ['عمولة NEBULA', v => RATES.neb = v], ['عمولة XICLAVE (٢)', v => RATES.xic2 = v]];
+    ['عمولة NEBULA', v => RATES.neb = v], ['عمولة XICLAVE (٢)', v => RATES.xic2 = v], ['عمولة ULCEZOLE 60MG', v => RATES.ulc = v]];
   /* normL بيشيل الأقواس بس ويسيب اللي جواها — norm العادية بتمسح «(٢)» فـ «عمولة XICLAVE» و«(٢)» كانوا بيبقوا اسم واحد
      وكانت الـ 20٪ بتتطبق على الشهر كله (اتصلح 9/11) */
   const normL = s => norm(String(s == null ? '' : s).replace(/[()]/g, ''));
@@ -677,7 +677,7 @@ function gridOf(wb, want){
 /* نسبة عمولة السطر: XICLAV بتتغير بالتاريخ (20٪ من 25/10/2026)، NEBULA، والباقي العامة */
 const pushRate = (name, dt, rates) => name.includes('XICLAV')
   ? (rates.xicFrom && dt >= rates.xicFrom ? (rates.xic2 ?? rates.xic) : rates.xic)
-  : (name.includes('NEBULA') ? rates.neb : rates.gen);
+  : (name.includes('NEBULA') ? rates.neb : (/ULCEZOLE\s*60/.test(name) && rates.ulc != null ? rates.ulc : rates.gen));
 const isSocialSale = (seller, cust) => String(seller == null ? '' : seller).trim().toLowerCase() === 'social' || String(cust == null ? '' : cust).includes('سوشيال');
 
 /* عميل حقيقي ولا لأ (نفس تعريف تقارير السيرفر): «ا/هالة» (كود 13071) = العميل اللي بيطلع لوحده لما البائع يدوس Enter
