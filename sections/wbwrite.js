@@ -115,8 +115,8 @@ export async function writePayroll(JSZip, buf, { rows, from, to, reqs = [] }) {
   if (!head || cellVal(head[0], sst) !== 'ساعات البصمة الفعلية') throw new Error('الإكسل ده نسخة قديمة (من غير سقف الوردية) — استخدم الوورك بوك الجديد');
 
   // فترة المرتب من الدليل (C3 / C4)
-  const guide = await zip.file(P[GUIDE]).async('string'), gv = ref => { const m = guide.match(cellRe(ref)); return m ? cellVal(m[0], sst) : ''; };
-  const p0 = typeof gv('C3') === 'number' ? gv('C3') : null, p1 = typeof gv('C4') === 'number' ? gv('C4') : null;
+  let guide = await zip.file(P[GUIDE]).async('string'); const gv = ref => { const m = guide.match(cellRe(ref)); return m ? cellVal(m[0], sst) : ''; };
+  const p0 = typeof gv('C3') === 'number' ? gv('C3') : null; let p1 = typeof gv('C4') === 'number' ? gv('C4') : null;
 
   // الصفوف اللي موجودة: اللي برّا فترة المعالج بتفضل، واللي جوّاها بتتبدّل
   const R = rowsOf(att), a = serialOf(from), b = serialOf(to), kept = [];
@@ -135,6 +135,18 @@ export async function writePayroll(JSZip, buf, { rows, from, to, reqs = [] }) {
   }));
   const all = [...kept, ...fresh].sort((x, y) => (x.A - y.A) || (+x.B - +y.B));
   if (all.length > LAST - FIRST + 1) throw new Error(`عدد الأيام (${all.length}) أكبر من صفوف الشيت (${LAST - FIRST + 1})`);
+
+  // (24/12) نهاية الدورة = آخر يوم مكتوب فعلاً ← كشف نص الشهر يطلع «لحد 15» ويتعلّم مبدئي لوحده، والأسبوع اللي بعده يمدّها تاني
+  const wasEnd = p1;
+  const cap = p0 == null || p1 == null ? null : Math.max(p1, serialOf(new Date(Date.UTC(+ymdOf(p0).slice(0, 4), +ymdOf(p0).slice(5, 7), 0)).toISOString().slice(0, 10)));
+  if (cap != null && a <= cap && b >= p0) {
+    const last = Math.max(...all.filter(x => typeof x.A === 'number' && x.A >= p0 && x.A <= cap).map(x => x.A));
+    if (isFinite(last) && last !== p1) {
+      p1 = last;
+      guide = guide.replace(/<row r="4"[^>]*?>[\s\S]*?<\/row>/, row => putCell(row, 'C4', p1));
+      zip.file(P[GUIDE], guide);
+    }
+  }
 
   // الطلبات المعتمدة (نفس requests_to_payroll.py)
   const idx = new Map(all.map((x, i) => [x.A + '|' + x.B, i])), review = [];
@@ -194,5 +206,5 @@ export async function writePayroll(JSZip, buf, { rows, from, to, reqs = [] }) {
 
   await calcOnOpen(zip);
   const data = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
-  return { data, report: { written: all.length, kept: kept.length, replaced, fresh: fresh.length, period: [p0 == null ? '' : ymdOf(p0), p1 == null ? '' : ymdOf(p1)], review } };
+  return { data, report: { written: all.length, kept: kept.length, replaced, fresh: fresh.length, period: [p0 == null ? '' : ymdOf(p0), p1 == null ? '' : ymdOf(p1)], endChanged: p1 !== wasEnd, review } };
 }

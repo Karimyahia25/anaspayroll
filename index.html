@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-22-A</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-24-A</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -467,6 +467,8 @@ const PAY_MAP = {};
  ['أيام غياب بدون إذن','absDays'],['جزاء الغياب','absPen'],['جزاءات إدارية','adminPen'],
  ['إجمالي الخصومات','totalDed'],['إجمالي الحوافز','bonus'],['مسحوبات آجلة','adv'],
  ['صافي المستحق','net'],['أيام محتاجة مراجعة','flags'],['الراتب الأساسي','basic']].forEach(([a,k]) => PAY_MAP[norm(a)] = k);
+
+const NOT_MONEY = new Set(['أيام عمل','مرات انصراف مبكر'].map(norm));   // عدد مش فلوس — مايطلعش سطر «+ 13 ج» في الكشف
 
 const DAY_MAP = {};
 [['التاريخ','date'],['كود الموظف','code'],['حالة اليوم','state'],['ميعاد الحضور المعتمد','tin'],
@@ -571,6 +573,7 @@ function parseBook(wb){
       let v = r[j];
       const num = (v !== null && v !== '' && !isNaN(+String(v).replace(/,/g,''))) ? +String(v).replace(/,/g,'') : null;
       if (key){ o[key] = (key === 'name') ? v : (num !== null ? num : v); if (key === 'code' && num) has = true; }
+      else if (NOT_MONEY.has(norm(h))) return;
       else if (num !== null && Math.abs(num) > 0.004) o.extra.push({ label: String(h).trim(), value: num });
     });
     if (!has) continue;
@@ -2661,7 +2664,7 @@ window.applyFeatures = (f) => {
 let WIZ_ON = false;
 async function openWizard(){
   if (WIZ_ON || !$('wizRoot')) return; WIZ_ON = true;
-  try { const m = await import('./sections/wizard.js?v=3'); await m.mountWizard($('wizRoot')); }
+  try { const m = await import('./sections/wizard.js?v=5'); await m.mountWizard($('wizRoot')); }
   catch (e) { WIZ_ON = false; $('wizRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل معالج المرتبات: ${esc(e.code || e.message)}</div></div>`; }
 }
 let PNL_ON = false;

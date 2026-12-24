@@ -3,8 +3,8 @@
    الخطوة 2: التحويل (sections/punch.js — نفس قواعد السكريبت) ← جدول مراجعة لكل موظف ويوم
    الخطوة 3: الكتابة في «البصمة_اليومية» + الطلبات المعتمدة (sections/wbwrite.js) ← تحميل الإكسل ← يتفتح في Excel ويتحفظ ← يترفع عادي.
    المراجعة بتتحفظ على الجهاز (localStorage) علشان تكمّل بعدين. مفيش أي كتابة في Firebase هنا. */
-import { punchesFromGrid, empsFromGrid, convert } from "./punch.js?v=1";
-import { writePayroll, newMonth } from "./wbwrite.js?v=2";
+import { punchesFromGrid, empsFromGrid, convert, dayKey } from "./punch.js?v=1";
+import { writePayroll, newMonth } from "./wbwrite.js?v=3";
 
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LS = 'wiz_v1';
@@ -51,7 +51,47 @@ function defStatus(r) {
   return '';                                     // يوم فاضي = لازم يتصنّف (مش غياب تلقائي)
 }
 
-let PAY = null, DEV = null, PAYNAME = '', DEVNAME = '', PAYBUF = null;
+/* (23/12) «اعتمد المقترحات»: اللي ملوش لازمة يتراجع بإيد. مفيش حاجة بتتغير من نفسها — الزرار بس.
+   ١) يوم راحة أسبوعي: يوم في الأسبوع الموظف مبصمش فيه ولا مرة في الفترة (مرتين أو أكتر) ← «راحة أسبوعية».
+   ٢) بصمة واحدة (دخول بس أو خروج بس) ← الناقصة تتكمّل من ميعاد الوردية بتاعه، واليوم يبقى «يوم عمل» وملاحظة بتقول كده. */
+const wd = date => new Date(date + 'T00:00:00Z').getUTCDay();
+function suggestions() {
+  const REST = 'راحة أسبوعية', rest = [], fix = [];
+  const emps = new Map((S.emps || []).map(e => [String(e.code), e]));
+  const by = new Map();
+  S.rows.forEach((r, i) => { if (!by.has(r.code)) by.set(r.code, []); by.get(r.code).push(i); });
+  for (const [code, idx] of by) {
+    const days = {};
+    idx.forEach(i => { const r = S.rows[i]; if (r.notes.includes('قبل التعيين')) return; (days[wd(r.date)] = days[wd(r.date)] || []).push(i); });
+    for (const k in days) {
+      const g = days[k];
+      if (g.length >= 2 && g.every(i => !S.rows[i].cin && !S.rows[i].cout)) g.forEach(i => { if (!S.rows[i].status) rest.push(i); });
+    }
+    const e = emps.get(String(code));
+    if (e) idx.forEach(i => { const r = S.rows[i]; if (!r.status || r.status === 'محتاج مراجعة') { if (r.cin && !r.cout && e.out) fix.push(i); else if (r.cout && !r.cin && e.in) fix.push(i); } });
+  }
+  return { rest: S.statuses.includes(REST) ? rest : [], fix, REST };
+}
+// الناقصة اتكمّلت ← ملاحظة «مفيش خروج/دخول» مابقتش صح
+const HALF = /^بصمة (دخول|خروج) بس/;
+function closeHalf(r, how) {
+  if (!r.cin || !r.cout || !r.notes.some(n => HALF.test(n))) return;
+  const side = r.notes.some(n => n.startsWith('بصمة دخول بس')) ? 'الخروج' : 'الدخول';
+  r.notes = r.notes.filter(n => !HALF.test(n));
+  r.note = [r.note, `${side} ${how}`].filter(Boolean).join(' · ');
+}
+function applySuggestions() {
+  const { rest, fix, REST } = suggestions();
+  rest.forEach(i => { const r = S.rows[i]; r.status = REST; r.ok = true; });
+  const emps = new Map((S.emps || []).map(e => [String(e.code), e]));
+  fix.forEach(i => { const r = S.rows[i], e = emps.get(String(r.code));
+    if (r.cin && !r.cout) r.cout = e.out; else r.cin = e.in;
+    closeHalf(r, 'اتكمّل من ميعاد الوردية');
+    r.status = 'يوم عمل'; r.ok = true; });
+  save();
+}
+
+let PAY = null, DEV = null, PAYNAME = '', DEVNAME = '', PAYBUF = null, DEVLAST = '', PAYEND = '';
 let JZ_P = null;
 const loadJSZip = () => window.JSZip ? Promise.resolve() : (JZ_P = JZ_P || new Promise((ok, no) => {
   const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
@@ -77,20 +117,25 @@ function renderStart() {
   if (q('#wResume')) q('#wResume').onclick = () => { S = old; renderReview(); };
   if (q('#wDrop')) q('#wDrop').onclick = () => { try { localStorage.removeItem(LS); } catch (e) { } renderStart(); };
   const ready = () => { q('#wGo').disabled = !(PAY && DEV && q('#wFrom').value && q('#wTo').value); };
+  // «إلى» = آخر يوم عليه بصمة (مش آخر الشهر) ← ملف نص الشهر مايطلعش عليه أيام فاضية لسه ماجتش
+  const autoTo = () => { const from = q('#wFrom').value; if (!DEVLAST || !from) return;
+    const [y, m] = from.split('-').map(Number), end = [PAYEND, new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)].sort().pop();
+    if (DEVLAST >= from) q('#wTo').value = DEVLAST < end ? DEVLAST : end; };
   q('#fPay').onchange = async e => { const f = e.target.files[0]; if (!f) return; q('#nPay').textContent = 'بقرا…';
     try { PAY = await readFile(f); PAYNAME = f.name; PAYBUF = await f.arrayBuffer(); const g = gridOf(PAY, 'دليل_وافتراضات') || [];
       g.forEach(r => (r || []).forEach((c, j) => { if (String(c).includes('تاريخ بداية الدورة') && r[j + 1] instanceof Date) q('#wFrom').value = ymd(r[j + 1]);
-        if (String(c).includes('تاريخ نهاية الدورة') && r[j + 1] instanceof Date) q('#wTo').value = ymd(r[j + 1]); }));
+        if (String(c).includes('تاريخ نهاية الدورة') && r[j + 1] instanceof Date) PAYEND = q('#wTo').value = ymd(r[j + 1]); }));
+      autoTo();
       const emps = empsFromGrid(gridOf(PAY, 'الموظفين') || []);
       if (!emps) throw new Error('مش لاقي شيت «الموظفين» بعمود «كود الموظف» — ده مش إكسل المرتبات');
       q('#nPay').textContent = `✔ ${f.name} — ${emps.length} موظف`; q('#lPay').classList.add('ok');
     } catch (x) { PAY = null; q('#nPay').textContent = '⚠ ' + (x.message || x); }
     ready(); };
   q('#fDev').onchange = async e => { const f = e.target.files[0]; if (!f) return; q('#nDev').textContent = 'بقرا…';
-    try { DEV = await readFile(f); DEVNAME = f.name; let n = 0;
-      for (const sn of DEV.SheetNames) { const p = punchesFromGrid(XLSX.utils.sheet_to_json(DEV.Sheets[sn], { header: 1, raw: true, defval: '' })); if (p && p.length) { n = p.length; break; } }
+    try { DEV = await readFile(f); DEVNAME = f.name; DEVLAST = ''; let n = 0;
+      for (const sn of DEV.SheetNames) { const p = punchesFromGrid(XLSX.utils.sheet_to_json(DEV.Sheets[sn], { header: 1, raw: true, defval: '' })); if (p && p.length) { n = p.length; DEVLAST = dayKey(p.reduce((x, z) => Math.max(x, z.t), 0) - 6 * 3600000); break; } }
       if (!n) throw new Error('مش لاقي شيت فيه عمود AC-No. و Time — ده مش ملف البصمات الخام');
-      q('#nDev').textContent = `✔ ${f.name} — ${n} بصمة`; q('#lDev').classList.add('ok');
+      q('#nDev').textContent = `✔ ${f.name} — ${n} بصمة`; q('#lDev').classList.add('ok'); autoTo();
     } catch (x) { DEV = null; q('#nDev').textContent = '⚠ ' + (x.message || x); }
     ready(); };
   const nmReady = () => { q('#nmGo').disabled = !(q('#nmFile').files[0] && q('#nmMonth').value); };
@@ -121,7 +166,7 @@ function renderStart() {
     const statuses = hi >= 0 ? lists.slice(hi + 1).map(r => String(r[0] || '').trim()).filter(Boolean) : DEF_STATUS;
     const res = convert({ punches, emps, from, to });
     const known = new Set(emps.map(e => e.code)), unknown = [...new Set(punches.filter(p => !known.has(p.code)).map(p => p.code))];
-    S = { from, to, statuses, files: { pay: PAYNAME, dev: DEVNAME }, missing: res.missing, unknown,
+    S = { from, to, emps, statuses, files: { pay: PAYNAME, dev: DEVNAME }, missing: res.missing, unknown,
       rows: res.rows.map(r => ({ ...r, status: defStatus(r), permit: false, note: '' })) };
     save(); renderReview();
   };
@@ -139,6 +184,7 @@ function renderReview() {
     <div class="sum"><div><b>${S.rows.length}</b><small>يوم-موظف</small></div><div><b>${st.ok || 0}</b><small>كامل</small></div>
       <div style="border-color:var(--red)"><b>${st.warn || 0}</b><small>محتاج نظرة</small></div><div><b>${st.empty || 0}</b><small>فاضي (يتصنّف)</small></div>
       <div style="border-color:${todo ? 'var(--amber)' : 'var(--green)'}"><b>${todo}</b><small>لسه مش متراجع</small></div></div>
+    ${(() => { const g = suggestions(), n = g.rest.length + g.fix.length; return n ? `<div class="banner" style="margin-top:8px">فيه <b>${n}</b> يوم ليهم حل واضح: ${g.rest.length ? `<b>${g.rest.length}</b> يوم راحة أسبوعية (نفس اليوم كل أسبوع من غير بصمة)` : ''}${g.rest.length && g.fix.length ? ' · ' : ''}${g.fix.length ? `<b>${g.fix.length}</b> يوم بصمة واحدة (الناقصة بتتكمّل من ميعاد الوردية)` : ''}. <button class="sm" id="wAuto">✨ اعتمد المقترحات</button></div>` : ''; })()}
     <div class="bar"><select id="wF"><option value="todo" ${F === 'todo' ? 'selected' : ''}>اللي لسه مش متراجع بس</option><option value="all" ${F === 'all' ? 'selected' : ''}>كل الأيام</option></select>
       <button class="ghost sm" id="wBack">⬅ رجوع للملفات</button>
       <button id="wNext" ${todo ? 'disabled' : ''} title="${todo ? 'لسه فيه أيام مش متراجعة' : ''}">الخطوة ٣: الكتابة في الإكسل ⬅</button></div>
@@ -163,14 +209,16 @@ function renderReview() {
     const i = +el.closest('[data-i]').dataset.i, r = S.rows[i], k = el.dataset.k;
     r[k] = el.type === 'checkbox' ? el.checked : el.value; r.ok = true;
     if ((k === 'cin' || k === 'cout') && r.cin && r.cout && (!r.status || r.status === 'محتاج مراجعة')) r.status = 'يوم عمل';
+    if (k === 'cin' || k === 'cout') closeHalf(r, 'اتكتب في المراجعة');
     save();
     const tr = el.closest('tr'); tr.className = isDone(r) ? 'done' : r.flag;
     const h = hrs(r.cin, r.cout); tr.children[3].textContent = h == null ? '—' : h.toFixed(1);
-    if (k === 'cin' || k === 'cout') tr.querySelector('[data-k="status"]').value = r.status;
+    if (k === 'cin' || k === 'cout') { tr.querySelector('[data-k="status"]').value = r.status; tr.querySelector('[data-k="note"]').value = r.note; tr.querySelector('.nt').textContent = r.notes.join(' · '); }
     const todo = S.rows.filter(x => !isDone(x)).length, nx = ROOT.querySelector('#wNext'); nx.disabled = !!todo;
   });
   list.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const r = S.rows[+b.closest('[data-i]').dataset.i]; r.ok = true; save(); renderReview(); });
   ROOT.querySelector('#wF').onchange = e => { S.filter = e.target.value; save(); renderReview(); };
+  const au = ROOT.querySelector('#wAuto'); if (au) au.onclick = () => { applySuggestions(); renderReview(); };
   ROOT.querySelector('#wBack').onclick = renderStart;
   ROOT.querySelector('#wNext').onclick = renderWrite;
 }
@@ -203,6 +251,7 @@ function renderWrite() {
       q('#wMsg2').textContent = '';
       q('#wOut').innerHTML = `<div class="banner" style="margin-top:10px">✔ اتحمّل <b style="overflow-wrap:anywhere">${esc(name)}</b> — ${R.written} يوم في الشيت (${R.fresh} من المعالج + ${R.kept} كانوا موجودين برّا الفترة${R.replaced ? ` · اتبدّل ${R.replaced} يوم قديم جوّا الفترة` : ''}).</div>
         ${outP ? `<div class="banner bad" style="margin-top:8px">⚠ فترة المعالج (${esc(S.from)} → ${esc(S.to)}) خارجة عن فترة المرتب في الإكسل (${esc(R.period[0])} → ${esc(R.period[1])}) — الأيام اللي برّاها مش هتتحسب في الكشف.</div>` : ''}
+        ${R.endChanged ? `<div class="banner" style="margin-top:8px">نهاية الدورة في الإكسل بقت <b>${esc(R.period[1])}</b> (آخر يوم فيه بصمة متراجعة)، فالكشف هيظهر للموظف لحد اليوم ده.</div>` : ''}
         <ol style="line-height:1.9;margin:10px 0">
           <li>افتح الملف في <b>Excel</b> (مش من الموبايل) — هيحسب كل حاجة لوحده.</li>
           <li>راجع عمود «تنبيه» في «البصمة_اليومية»${bad.length ? ' وشيت «مراجعة_الطلبات»' : ''}.</li>
