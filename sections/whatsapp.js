@@ -2,7 +2,7 @@
 // القايمة: crm/wa_list (السيرفر بيحسبها كل يوم مع قوايم العملاء — سوشيال/مزمن/لبن/حفاضات/فيتامينات، قريبين، ميعادهم قرّب).
 // البحث: كل العملاء المسجلين (crm_hist/cust_N) بالاسم أو الموبايل.
 // الإرسال والردود: Worker anas-wa مباشرة (POST /send، GET /events، /stats) بمفتاح الأدمن — بيتحفظ على الجهاز ده بس (localStorage).
-// الحمايات في الـ Worker نفسه: اللي داس «وقف التذكير» ميتبعتلوش · 20 يوم بين تذكيرين لنفس الرقم · حد يومي.
+// الحمايات في الـ Worker نفسه: اللي داس «وقف التذكير» ميتبعتلوش · 3 أسابيع بين تذكيرين لنفس الرقم · حد يومي.
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getDoc } from "./rc.js?v=2";
@@ -46,7 +46,8 @@ const cairoDay = t => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo
 const TEST_TO = new Set(['201004021342']);                // رقم د. يحيى — تجاربه مش بتتحسب في الأثر
 // (26/11) قالب «اللي اشتروا مرة» (once_checkin_v1) اتقدم لميتا ومستني الموافقة + رفع الـ Worker الجديد — لحد ما الاتنين يحصلوا الإرسال له واقف (الـ Worker القديم كان هيبعت القالب الغلط)
 const ONCE_READY = true;
-const GAP_DAYS = 20;                                      // نفس حارس الـ Worker: مفيش تذكير لنفس الرقم قبل 20 يوم
+const GAP_DAYS = 21;                                      // نفس حارس الـ Worker: مفيش تذكير لنفس الرقم قبل 3 أسابيع (25/12: كان 20)
+const REM_KINDS = new Set(['chronic', 'baby', 'vitamins', 'once', undefined]);   // التذكيرات اللي الـ Worker بيقفل بيها الرقم (last:<رقم>)
 const ECODE = { 131050: 'قفل رسايل التسويق من واتساب نفسه (اتحط في الإيقاف)', 131049: 'ميتا حدّت رسايل التسويق للعميل ده' };
 
 /* ---------- Worker ---------- */
@@ -78,7 +79,11 @@ async function recentSent() {            // {كود: وقت آخر تذكير} �
   try {
     const { events } = await api('/events?limit=3000'); const m = {}, lim = Date.now() - GAP_DAYS * 86400e3;
     const lost = new Set(events.filter(e => e.dir === 'st' && e.status === 'failed' && ![131026, 131050, 131049, 130472].includes(e.ecode)).map(e => e.id));   // (12/12) اللي موصلتش مش «اتبعتله»
-    for (const e of events) if (e.dir === 'out' && !lost.has(e.id) && e.t > lim && !TEST_TO.has(e.to) && e.code && e.kind !== 'intro') m[String(e.code)] = Math.max(m[String(e.code)] || 0, e.t);
+    for (const e of events) if (e.dir === 'out' && !lost.has(e.id) && e.t > lim && !TEST_TO.has(e.to) && e.code && e.kind !== 'intro') {
+      m[String(e.code)] = Math.max(m[String(e.code)] || 0, e.t);
+      // (25/12) الـ Worker بيقفل بالرقم مش بالكود — عميل ليه كارتين بنفس الرقم كان بيظهر في القايمة ويترفض «اتبعتله قريب»
+      if (REM_KINDS.has(e.kind) && e.to) m['p:' + e.to] = Math.max(m['p:' + e.to] || 0, e.t);
+    }
     return m;
   } catch { return {}; }
 }
@@ -334,13 +339,14 @@ function barUpdate(body) {                    // تحديث زرار الإرس�
 
 async function renderList(body) {
   const L = await loadList();
-  const sentAt = await getSent();                                       // {كود: وقت آخر تذكير} — آخر 20 يوم (متخزن دقيقتين)
+  const sentAt = await getSent();                                       // {كود/p:رقم: وقت آخر تذكير} — آخر 3 أسابيع (متخزن دقيقتين)
   await loadDis();
   const vis = await loadVisits().catch(() => ({}));                       // مشتريات آخر 90 يوم — لنتيجة كل رسالة اتبعتت
   ST.neg = await negReactNumbers();                                       // 🔴 اللي عملوا تفاعل سلبي — علامة في الصف وتحذير في التأكيد
   const kindOf = r => r._kind || 'chronic';
   const flt = r => (!ST.soc || r['سوشيال']) && (ST.cat === 'all' || kindOf(r) === ST.cat);
-  const isSent = r => !!sentAt[String(r['الكود'])];
+  const sentT = r => sentAt[String(r['الكود'])] || sentAt['p:' + waNum(r['الموبايل'])] || 0;
+  const isSent = r => !!sentT(r);
   const all = (L.rows || []).filter(flt);
   const recent = all.filter(isSent);
   const dismissed = []; { const seen = new Set();                        // المشيلين 3 أسابيع (من القايمة الأساسية و«اتشالوا»)
@@ -355,12 +361,12 @@ async function renderList(body) {
   const CATS = [['all', 'الكل'], ['chronic', '🩺 مزمن'], ['baby', '🍼 حفاضات ولبن'], ['vitamins', '💊 فيتامينات'], ['once', '🆕 اشتروا مرة']];
   const cnt = {}; for (const r of (L.rows || [])) if (!isSent(r) && !isDis(r['الكود']) && !r._hold && (!ST.soc || r['سوشيال'])) cnt[kindOf(r)] = (cnt[kindOf(r)] || 0) + 1;
   const outcome = r => {                                                      // اشترى بعد الرسالة؟ (من crm/visits — بتتحدّث كل صبح، فاليوم مش داخل)
-    const t = sentAt[String(r['الكود'])], d0 = cairoDay(t), v = ((vis || {})[String(r['الكود'])] || []).filter(([d]) => d >= d0);
+    const t = sentT(r), d0 = cairoDay(t), v = ((vis || {})[String(r['الكود'])] || []).filter(([d]) => d >= d0);
     return v.length ? `🛒 اشترى بعد الرسالة: ${N(v.reduce((a, x) => a + x[1], 0))} ج (${v.length} ${v.length > 1 ? 'مرات' : 'مرة'})` : `⏳ لسه ما اشتراش بعد الرسالة (${agoTxt(t)})`;
   };
   const held = (L.held || []).filter(flt).filter(live);
   const skip = Object.entries(L.skip || {}).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ');
-  const when = r => dm(new Date(sentAt[String(r['الكود'])]).toISOString().slice(0, 10));
+  const when = r => dm(new Date(sentT(r)).toISOString().slice(0, 10));
   const op = k => ST.open[k] ? ' open' : '';
   body.innerHTML = `
     <p class="sub">${L.at ? `اتحسبت ${esc(dm(L.at))} (آخر فاتورة ${esc(dm(L.ref))})` : 'لسه مفيش قايمة — بتتعمل مع قوايم العملاء كل يوم الصبح.'} — <b>${rows.length}</b> عميل جاهز${recent.length ? ` · ${recent.length} اتبعتلهم قريب` : ''}${dismissed.length ? ` · ${dismissed.length} مشيلين` : ''}${hold.length ? ` · ${hold.length} مجموعة مقارنة` : ''}${skip ? ` · اتشال: ${esc(skip)}` : ''}</p>
@@ -396,7 +402,7 @@ async function renderList(body) {
   const heldCodes = new Set((L.held || []).map(r => r['الكود']));
   const pick = new Map();                                              // الاسم القديم/الجديد لنفس الكود: الصف الأول يكسب (القايمة الأساسية قبل «اتشالوا»)
   for (const r of [...(L.rows || []), ...(L.held || [])]) if (!pick.has(r['الكود'])) pick.set(r['الكود'], r);
-  $('#waSend', body).onclick = () => sendMany([...ST.sel].map(c => pick.get(c)).filter(r => r && !r._hold && !sentAt[String(r['الكود'])]).map(r => ({
+  $('#waSend', body).onclick = () => sendMany([...ST.sel].map(c => pick.get(c)).filter(r => r && !r._hold && !isSent(r)).map(r => ({
     code: r['الكود'], label: String(r['العميل']).replace(/\*/g, ''), name: r['الاسم في الرسالة'], phone: r['الموبايل'],
     kind: r._kind, date: r._date, what: r._what, items: r._items, tpl: tplText(r), held: heldCodes.has(r['الكود']) && !(L.rows || []).some(x => x['الكود'] === r['الكود']) })));
 }
@@ -423,7 +429,7 @@ async function sendMany(list) {
       const msg = { to: waNum(x.phone), name: x.name, code: String(x.code) };
       if (x.kind && x.date) Object.assign(msg, { kind: x.kind, date: x.date }, x.what ? { what: x.what } : {}, x.items && x.items.length ? { items: x.items } : {});
       const j = await api('/send', { method: 'POST', body: JSON.stringify(msg) });
-      ST.res[x.code] = j.ok ? '✅ اتبعت' : '⚠️ ' + ({ optout: 'داس «وقف التذكير» قبل كده', 'recently reminded': 'اتبعتله تذكير من أقل من 20 يوم', 'bad input': 'الرقم أو الكود مش مظبوط', 'quality YELLOW': 'وقفت: جودة الرقم صفرا', 'quality RED': 'وقفت: جودة الرقم حمرا' }[j.error] || j.error);
+      ST.res[x.code] = j.ok ? '✅ اتبعت' : '⚠️ ' + ({ optout: 'داس «وقف التذكير» قبل كده', 'recently reminded': 'اتبعتله تذكير من أقل من 3 أسابيع', 'bad input': 'الرقم أو الكود مش مظبوط', 'quality YELLOW': 'وقفت: جودة الرقم صفرا', 'quality RED': 'وقفت: جودة الرقم حمرا' }[j.error] || j.error);
       if (j.ok) { ok++; ST.sel.delete(x.code); }
     } catch (e) { ST.res[x.code] = '⚠️ ' + e.message; }
   }
@@ -528,7 +534,7 @@ async function renderSearch(body) {
     out.textContent = '⏳…';
     try {
       const j = await api('/send', { method: 'POST', body: JSON.stringify({ to: waNum(ph), name: nm, code: '0', kind: 'intro' }) });
-      out.textContent = j.ok ? '✅ اتبعتت' : '⚠️ ' + ({ optout: 'الرقم ده داس «وقف» قبل كده', 'recently reminded': 'اتبعتله من أقل من 20 يوم', 'bad input': 'الرقم أو الاسم مش مظبوط', 'quality YELLOW': 'وقفت: جودة الرقم صفرا', 'quality RED': 'وقفت: جودة الرقم حمرا' }[j.error] || j.error);
+      out.textContent = j.ok ? '✅ اتبعتت' : '⚠️ ' + ({ optout: 'الرقم ده داس «وقف» قبل كده', 'recently reminded': 'اتبعتله من أقل من 3 أسابيع', 'bad input': 'الرقم أو الاسم مش مظبوط', 'quality YELLOW': 'وقفت: جودة الرقم صفرا', 'quality RED': 'وقفت: جودة الرقم حمرا' }[j.error] || j.error);
       if (j.ok) { $('#waNewPh', body).value = ''; $('#waNewNm', body).value = ''; stats(); }
     } catch (e) { out.textContent = '⚠️ ' + e.message; }
   };
