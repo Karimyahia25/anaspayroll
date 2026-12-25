@@ -256,10 +256,13 @@ function keyBox() {
   box.innerHTML = `<div class="banner">🔑 علشان تبعت وتشوف الردود من الجهاز ده: الصق <b>مفتاح الإرسال</b> (من ملف admin_key.txt على اللابتوب) مرة واحدة.
     <div style="display:flex;gap:8px;margin-top:8px"><input id="waKeyIn" type="password" class="wq" placeholder="مفتاح الإرسال" autocomplete="off"><button id="waKeySave">حفظ</button></div></div>`;
   $('#waKeySave', ROOT).onclick = async () => {
-    const v = $('#waKeyIn', ROOT).value.trim(); if (!v) return;
+    const v = $('#waKeyIn', ROOT).value.replace(/\s+/g, ''); if (!v) return;   // (25/12) النسخ من QR/واتساب بيزوّد مسافات وسطور
     ls.set(KEY_LS, v);
     try { await api('/stats'); keyBox(); stats(); }
-    catch (e) { ls.set(KEY_LS, ''); alert('المفتاح ده مشتغلش: ' + e.message); }
+    catch (e) { ls.set(KEY_LS, '');
+      // (25/12) مفتاح الإرسال 32 حرف؛ مفتاح لوحة التحكم (بوت الكومنتات) أطول — كان بيتلزق هنا غلط
+      alert(v.length > 36 ? 'ده شكله مفتاح لوحة التحكم (بوت الكومنتات) — هنا محتاج «مفتاح الإرسال» بتاع الواتساب (32 حرف). اطلب QR مفتاح الواتساب من اللابتوب.'
+                          : 'المفتاح ده مشتغلش: ' + e.message); }
   };
 }
 
