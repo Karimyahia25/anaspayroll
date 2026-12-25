@@ -484,6 +484,23 @@ async function renderArrived(body) {
     <p class="sub">أصناف وصلت لطلبات عملاء آخر 7 أيام (بتتحدّث مع تنبيه جروب الفرع كل نص ساعة). «ابعت» = رسالة معاملاتية قصيرة من الرقم الرسمي (≈ نص جنيه لو ميتا قبلتها Utility) من غير اسم الدوا — <b>${pend.length}</b> مستني.</p>
     ${pend.map(r => card(r, false)).join('') || '<p class="sub">مفيش أصناف جديدة وصلت لطلبات عملاء.</p>'}
     ${done.length ? `<details style="margin-top:10px"><summary class="sub">✔ اتعالجوا (${done.length})</summary>${done.map(r => card(r, true)).join('')}</details>` : ''}`;
+  try {                                                                            // (25/12، طلبه) «🔔 بلّغني لما يوصل» من الموقع — السيرفر بيبعت «وصل» لوحده أول ما الرصيد يدخل (كل نص ساعة)
+    const W = (LOCAL ? { wants: LOCAL.wants || [] } : await api('/wants')).wants || [];
+    const by = {}; for (const w of W) (by[w.code] = by[w.code] || []).push(w);
+    const box = document.createElement('details'); box.style.marginTop = '10px'; box.open = W.length > 0 && W.length <= 10;
+    box.innerHTML = `<summary class="sub">🔔 مستنيين صنف يوصل من الموقع (${W.length}) — بيتبعتلهم «وصل» أوتوماتيك أول ما الرصيد يدخل</summary>` +
+      (Object.entries(by).map(([code, ws]) => `<div class="wrow"><div class="wmain"><div class="wname">${esc(ws[0].i || 'صنف')} <span class="sub">كود ${esc(code)} · ${ws.length} عميل</span></div>
+        ${ws.map(w => `<div class="wsub">📱 ${esc('0' + String(w.to).slice(2))}${w.n ? ' · ' + esc(w.n) : ''} · من ${esc(dm(new Date(w.t || Date.now()).toISOString().slice(0, 10)))}
+          <button type="button" class="wbtn" data-wdel="${esc(code)}|${esc(w.to)}" style="min-height:30px;padding:2px 10px">✖ شيله</button></div>`).join('')}</div></div>`).join('') || '<p class="sub">محدش مستني دلوقتي.</p>');
+    body.appendChild(box);
+    box.querySelectorAll('button[data-wdel]').forEach(b => b.onclick = async () => {
+      const [code, to] = b.dataset.wdel.split('|');
+      if (!confirm('أشيله من المستنيين؟ مش هيتبعتله «وصل» لما الصنف يدخل.')) return;
+      b.disabled = true;
+      try { const j = await api('/wants/done', { method: 'POST', body: JSON.stringify({ code, to }) }); if (!j.ok) throw new Error(j.error); b.closest('.wsub').remove(); }
+      catch (e) { b.disabled = false; alert('مقدرتش أشيله: ' + e.message); }
+    });
+  } catch (e) { console.warn('wants', e); }
   $('#waAuto', body).onchange = async e => {
     const on = e.target.checked;
     if (on && !confirm('أشغّل الإرسال الأوتوماتيك؟\nكل صنف مؤكد يوصل لطلب عميل هيتبعتله رسالة «الصنف وصل» لوحدها (≈ نص جنيه للرسالة) من الرقم الرسمي، من 10ص لـ 9م.\nتقدر تقفله في أي وقت من هنا.')) { e.target.checked = false; return; }
@@ -709,6 +726,7 @@ const AUTO_ROWS = [
   { k: 'welcome', ic: '👋', t: 'ترحيب العملاء الجداد', d: 'رسالة ترحيب للعميل اللي بيتسجل لأول مرة على الكاشير (من غير السوشيال)، بعد 20 دقيقة، من 10ص لـ 9:30م.', paid: true, ev: e => e.kind === 'welcome' },
   { k: 'feedback', ic: '⭐', t: 'تقييم التوصيل', d: '«رأيك في التوصيل» بعد ما الكاشير يدوس «اتمام التوصيل» بساعة. «عندي ملاحظة» بتتبلّغ لجروب الفرع.', paid: true, ev: e => e.kind === 'feedback' },
   { k: 'arrived', ic: '📦', t: 'الصنف وصل', d: 'لما صنف طلبه عميل يوصل الفرع (المؤكد بس، عليه رصيد، من 10ص لـ 9م). الباقي بيفضل يدوي في تبويب «وصل لهم».', paid: true, ev: e => e.kind === 'arrived' },
+  { k: 'want', ic: '🔔', t: 'بلّغني لما يوصل (من الموقع)', d: 'العميل بيدوس الزرار على صنف رصيده صفر ← بيتسجل ويترد عليه على طول (ببلاش). أول ما الصنف يدخل الرصيد بيتبعتله «الصنف وصل» (بفلوس) وجروب الفرع بيتبلّغ يحجزه. المستنيين في تبويب «وصل لهم». «النهارده» = عدد اللي سجّلوا.', paid: true, ev: e => e.kind === 'auto' && e.intent === 'want' },
   { k: 'keywords', ic: '🤖', t: 'الردود بالكلمات المفتاحية', d: 'رد على العميل اللي بيكتب: شكر، طلب، شكوى، سؤال طبي، العنوان، صورة… (مش بيرد لو موظف بيكلّمه من آخر 6 ساعات).', paid: false, ev: e => e.kind === 'auto' && e.intent !== 'track' },
   { k: 'track', ic: '🛵', t: 'الرد على «فين طلبي؟»', d: '«ثواني بنشوف طلبك» وبعدها حالة الأوردر من الفاتورة والدليفري (بيتجهز / خرج / اتسلّم / متأخر + تنبيه الفرع).', paid: false, ev: e => e.kind === 'auto' && e.intent === 'track' },
 ];
