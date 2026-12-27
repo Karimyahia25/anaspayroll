@@ -3614,35 +3614,57 @@ window.publish = async () => {
   }
 };
 
+let STAFF_SHOW_ALL = false;
+window.staffToggle = () => { STAFF_SHOW_ALL = !STAFF_SHOW_ALL; loadStaff(); };
 async function loadStaff(){
   try {
     const snap = await getDocs(collection(db, 'staff'));
-    /* (29/12، طلبه) كارت مختصر لكل موظف: الاسم · كود البصمة · سعر الساعة · مدة الشيفت · الإيميل.
-       سعر الساعة ومدة الشيفت من الوورك بوك المفتوح دلوقتي، وإلا من آخر كشف منشور (مخزّن عند الأدمن بس — مش في staff علشان الكاشير/الفيدر بيقروها). */
+    /* (29/12، طلبه) كارت مختصر لكل موظف: الاسم · كود البصمة · سعر الساعة (الشهري) · ميعاد الوردية ومدتها · الإيميل.
+       المصدر: الوورك بوك المفتوح (PARSED) وإلا آخر كشف منشور (private = أدمن بس). ميعاد الوردية = الأكتر تكراراً في أيام الشهر.
+       الموظف اللي ملوش أي بصمة في الشهر ده بيتخفّى (زرار «إظهار المخفيين»). */
+    const toD = v => v && v.toDate ? v.toDate() : v;
+    const t12 = v => { v = toD(v); if (!(v instanceof Date) || isNaN(v)) return ''; const h = v.getHours(), m = v.getMinutes();
+      return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h >= 12 ? 'م' : 'ص'}`; };
+    const mins = v => { v = toD(v); return v instanceof Date && !isNaN(v) ? Math.round((v.getHours() * 60 + v.getMinutes() + v.getSeconds() / 60) / 5) * 5 % 1440 : null; };
+    const fromDays = days => { const cnt = {}; let punch = 0;
+      (days || []).forEach(d => { if (d.pin || d.pout) punch++;
+        const a = mins(d.tin), b = mins(d.tout); if (a == null || b == null) return;
+        const k = a + '|' + b; cnt[k] = (cnt[k] || 0) + 1; });
+      const top = Object.entries(cnt).sort((x, y) => y[1] - x[1])[0];
+      if (!top) return { punch };
+      const [a, b] = top[0].split('|').map(Number);
+      return { punch, tin: t12(new Date(2000, 0, 1, Math.floor(a / 60), a % 60)), tout: t12(new Date(2000, 0, 1, Math.floor(b / 60), b % 60)), dur: ((b - a + 1440) % 1440) / 60 }; };
     const info = {};
-    if (PARSED) PARSED.people.forEach(p => { info[String(p.code).trim()] = { rate: p.hourly, shiftH: p.shiftH }; });
+    const put = (v) => { if (v.code == null) return; const f = fromDays(v.days);
+      info[String(v.code).trim()] = { rate: +v.rate || 0, hourly: +v.hourly || 0, punch: f.punch, tin: f.tin, tout: f.tout, dur: f.dur || +v.shiftH || 0 }; };
+    if (PARSED) PARSED.people.forEach(put);
     else {
       try {
         const ps = []; (await getDocs(collection(db, 'periods'))).forEach(d => ps.push({ id: d.id, at: d.data().at?.seconds || 0 }));
-        ps.sort((a, b) => b.at - a.at);
-        if (ps[0]) (await getDocs(collection(db, 'payslips', ps[0].id, 'private'))).forEach(d => { const v = d.data(); if (v.code != null) info[String(v.code).trim()] = { rate: v.hourly, shiftH: v.shiftH }; });
+        ps.sort((x, y) => y.at - x.at);
+        if (ps[0]) (await getDocs(collection(db, 'payslips', ps[0].id, 'private'))).forEach(d => put(d.data()));
       } catch (e) {}
     }
-    const num = x => (+x || +x === 0) && +x ? String(Math.round(+x * 100) / 100).replace(/\.0+$/, '') : '—';
-    const list = []; snap.forEach(d => list.push(d.data()));
-    list.sort((a, b) => (+a.code || 0) - (+b.code || 0));
+    const loaded = Object.keys(info).length > 0;
+    const num = x => String(Math.round(+x * 100) / 100);
+    const all = []; snap.forEach(d => all.push(d.data()));
+    all.sort((x, y) => (+x.code || 0) - (+y.code || 0));
+    const isHid = v => loaded && !((info[String(v.code).trim()] || {}).punch > 0);
+    const hidN = all.filter(isHid).length;
+    const list = STAFF_SHOW_ALL ? all : all.filter(v => !isHid(v));
     const cards = list.map(v => { const i = info[String(v.code).trim()] || {};
-      return `<div style="border:1px solid var(--line,#e2e8f0);border-radius:12px;padding:11px 13px;background:var(--card,#fff)">
-        <div style="font-weight:700;font-size:15px">${esc(v.name)} <span class="sub" style="font-weight:400">${esc(v.job || '')}</span></div>
+      return `<div style="border:1px solid var(--line,#e2e8f0);border-radius:12px;padding:11px 13px;background:var(--card,#fff);${isHid(v) ? 'opacity:.55' : ''}">
+        <div style="font-weight:700;font-size:15px">${esc(v.name)} <span class="sub" style="font-weight:400">${esc(v.job || '')}</span>${isHid(v) ? ' <span class="sub">— من غير بصمة</span>' : ''}</div>
         <div style="display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:7px;font-size:13px">
           <span class="sub">كود البصمة</span><b>${esc(v.code)}</b>
-          <span class="sub">سعر الساعة</span><b>${i.rate ? num(i.rate) + ' ج' : '—'}</b>
-          <span class="sub">مدة الشيفت</span><b>${i.shiftH ? num(i.shiftH) + ' ساعة' : '—'}</b>
+          <span class="sub">سعر الساعة</span><b>${i.rate ? num(i.rate) + ' ج' : (i.hourly ? num(i.hourly) + ' ج (فعلي)' : '—')}</b>
+          <span class="sub">الوردية</span><b>${i.tin ? `من ${i.tin} إلى ${i.tout}${i.dur ? ' (' + num(i.dur) + ' ساعة)' : ''}` : (i.dur ? num(i.dur) + ' ساعة' : '—')}</b>
           <span class="sub">الإيميل</span><code style="direction:ltr;text-align:left;word-break:break-all">${esc(emailFor(v.code))}</code>
         </div></div>`; });
-    $('staffBox').innerHTML = cards.length
-      ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px">${cards.join('')}</div>
-         <div class="note">سعر الساعة ومدة الشيفت بيتقروا من الوورك بوك لو مفتوح، وإلا من آخر كشف منشور (لو ظهرت «—» انشر الكشف مرة تانية).
+    $('staffBox').innerHTML = all.length
+      ? `${hidN ? `<div style="margin-bottom:10px"><button class="sm ghost" onclick="staffToggle()">${STAFF_SHOW_ALL ? 'إخفاء اللي ملوش بصمة' : `إظهار المخفيين (${hidN} من غير بصمة الشهر ده)`}</button></div>` : ''}
+         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px">${cards.join('')}</div>
+         <div class="note">الموظف اللي ملوش أي بصمة في الدورة الحالية بيتخفّى هنا (مفيش حاجة بتتمسح، الحساب بيفضل شغال). سعر الساعة = الشهري زي ما في الشيت.
          لو موظف نسي رقمه السري: Firebase Console ← Authentication ← Users ← دوس على حسابه ← Reset password.
          التطبيق مش بيقدر يغيّر رقم سري لحد تاني، ده مقصود عشان الأمان.</div>`
       : `<p class="sub">لسه مفيش حسابات. هتتعمل لوحدها أول ما تنشر أول كشف.</p>`;
