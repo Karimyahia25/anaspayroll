@@ -140,7 +140,7 @@ function owner(id) {
   return c && c.at >= addDays(today(), -CLAIM_DAYS) ? c : null;
 }
 // الجهاز المشترك (crm): uid واحد للكل فالملكية بالاسم؛ حساب الموظف الفردي بالـ uid
-const isMe = o => !!o && (MY.dev ? o.name === MY.name : o.uid === MY.uid);
+const isMe = o => !!o && (MY.dev ? enName(o.name) === enName(MY.name) : o.uid === MY.uid);
 const mine = id => isMe(owner(id));
 const SNAP = ['id', 'name', 'phones', 'status', 'grp', 'items', 'due', 'late', 'visit', 'leak', 'monthly', 'deliv', 'area', 'msg', 'camp', 'last', 'v90', 'tk', 'cond'];
 async function claim(id) {
@@ -158,7 +158,8 @@ async function unclaim(id) {
    (`at` بعد آخر واحد معانا − 10 دقايق تداخل، ونشيل المكرر بالـ id). التواصل اللي اتمسح من جهاز تاني بيختفي عندنا بكرة (القراية الكاملة اليومية).
    وبيتحدّث محلياً مع كل تسجيل/مسح. */
 // (27/12) التسجيلات القديمة باسمه العربي تتحسب على الاسم الإنجليزي
-const enWho = rows => { rows.forEach(r => { if (r.byName === 'أحمد طارق') r.byName = 'AHMED TAREK'; }); return rows; };
+const enName = n => String(n || '').trim() === 'أحمد طارق' ? 'AHMED TAREK' : /^(د\.?\s*)?محمد وجيه$/.test(String(n || '').trim()) ? 'WAGEH' : n;
+const enWho = rows => { rows.forEach(r => { r.byName = enName(r.byName); }); return rows; };
 const LOGC_KEY = 'crm_log_cache_v2', LOGC_OVERLAP = 10 * 60e3;
 let LOG_ALL = false, LOGC = { fullDay: '' };   // LOG_ALL = السجل اللي في الذاكرة هو سجل الكل (مش سجل موظف واحد)
 const logUid = () => { try { const u = getAuth(getApp()).currentUser; return (u && u.uid) || ''; } catch (e) { return ''; } };
@@ -244,7 +245,7 @@ function kpis() {
     <div style="border-color:#1B7F3B"><div class="l">اشتروا بعد التواصل (7 أيام)</div><div class="v">${N(wk.won.length)}</div><div class="l">${M(wk.rev)}</div></div>`;
   $('#cmeta', ROOT).textContent = `آخر تحديث من السيرفر: ${META.at || '—'} · الأرقام على مشتريات لحد ${D(META.ref)}`;
 }
-const campBtns = () => `<button class="${ST.tab === 'baby' ? 'on' : ''}" data-tab="baby">🍼 حفاضات ولبن</button><button class="${ST.tab === 'soc' ? 'on' : ''}" data-tab="soc">📣 عملاء السوشيال</button><button class="${ST.tab === 'vit' ? 'on' : ''}" data-tab="vit">💊 فيتامينات</button><button class="${ST.tab === 'price' ? 'on' : ''}" data-tab="price">💰 أسعار اتغيرت${PR.rows ? `<span class="n">${priceRows().length}</span>` : ''}</button>`;
+const campBtns = () => `<button class="${ST.tab === 'baby' ? 'on' : ''}" data-tab="baby">🍼 حفاضات ولبن</button><button class="${ST.tab === 'soc' ? 'on' : ''}" data-tab="soc">📣 عملاء السوشيال</button><button class="${ST.tab === 'vit' ? 'on' : ''}" data-tab="vit">💊 فيتامينات</button><button class="${ST.tab === 'ivz' ? 'on' : ''}" data-tab="ivz">🎁 عرض الإيفرزين</button><button class="${ST.tab === 'price' ? 'on' : ''}" data-tab="price">💰 أسعار اتغيرت${PR.rows ? `<span class="n">${priceRows().length}</span>` : ''}</button>`;
 const todayBtn = () => `<button class="${ST.tab === 'today' ? 'on' : ''}" data-tab="today">🎯 هدف اليوم<span class="n">${todayDone()}${ROLE === 'emp' ? '/' + DAILY_TARGET : ''}</span></button>`;
 function bar() {
   const cnt = s => CARDS.filter(c => c.status === s && !(ST.hideDone && contactedRecently(c)) && !(ROLE === 'emp' && owner(c.id))).length;
@@ -323,7 +324,7 @@ const addSite = m => /anasnehila\.com/.test(m) ? m : `${m}\n\n${SITE_LINE}`;
 /* (11/12، طلبه) رسايل بتشجّع على الاستفسار: سطر «عندك أي استفسار؟ صيدلي متخصص هيرد عليك فوراً» قبل المعلومة (لو الرسالة فيها «استفسار» أصلاً مبيتكررش) */
 const ASK_LINE = 'عندك أي استفسار؟ ابعتلنا وصيدلي متخصص هيرد عليك فوراً 💬';
 const addAsk = m => /استفسار/.test(m) ? m : `${m}\n${ASK_LINE}`;
-const msgOf = c => socFix(c, addSite(withTip(c, addAsk(baseMsg(c)))));
+const msgOf = c => c.camp === 'ivz' ? String(c.msg || '') : socFix(c, addSite(withTip(c, addAsk(baseMsg(c)))));   // رسالة العرض بالنص المعتمد
 function refreshMsg(id, el) {                              // بعد تغيير النصيحة: نحدّث نص الرسالة في الكارت ونفتحه
   const card = el.closest('.cc'), c = cardFor(id), d = card && card.querySelector('details.msg'); if (!d) return;
   d.querySelector('pre').textContent = msgOf(c); d.open = true;
@@ -416,7 +417,7 @@ function hooks(b) {
 }
 // الكارت من قايمة النهارده، ولو العميل خرج منها: النسخة اللي اتحفظت لما الموظف حط اسمه
 const CUSTOM = {};                                        // كروت تبويبات الحملات (حفاضات ولبن / سوشيال) — مش في القوايم اليومية
-const cardFor = id => (['baby', 'soc', 'vit', 'price', 'find', 'cust'].includes(ST.tab) && CUSTOM[id]) || cardOf(id);
+const cardFor = id => (['baby', 'soc', 'vit', 'ivz', 'price', 'find', 'cust'].includes(ST.tab) && CUSTOM[id]) || cardOf(id);
 const cardOf = id => CARDS.find(c => c.id === id) || (CLAIM[id] && CLAIM[id].d ? JSON.parse(CLAIM[id].d) : null);
 function myCards() {
   return Object.keys(CLAIM).filter(id => mine(+id)).map(id => cardOf(+id)).filter(Boolean);
@@ -1000,8 +1001,8 @@ function lastBox(id) {
 // (12/11) كروت الحملات بقت نفس الكارت الأساسي (card): زرار «أنا هتابعه»، «عملائي»، النصيحة، وتسجيل النتيجة بعد الحجز.
 // camp: 'baby' | 'soc' · grp: مفاتيح GRP · tk: أنواع النصايح ('d' حفاضات / 'm' لبن) · الكارت بيتحفظ كنسخة لما الموظف يحجزه.
 function campCard(r, camp, grp, msg, tk) {
-  const tk2 = camp === 'price' ? '' : (tkOfCust(r.c) || tk || '');
-  CUSTOM[r.c] = { id: r.c, name: r.name, status: camp === 'soc' ? 'سوشيال' : camp === 'vit' ? 'فيتامينات' : camp === 'price' ? 'سعر اتغير' : 'حفاضات ولبن', monthly: 0, msg, camp, grp, tk: tk2 || undefined,
+  const tk2 = camp === 'price' || camp === 'ivz' ? '' : (tkOfCust(r.c) || tk || '');
+  CUSTOM[r.c] = { id: r.c, name: r.name, status: camp === 'soc' ? 'سوشيال' : camp === 'vit' ? 'فيتامينات' : camp === 'price' ? 'سعر اتغير' : camp === 'ivz' ? IVZ_LIST : 'حفاضات ولبن', monthly: 0, msg, camp, grp, tk: tk2 || undefined,
     phones: r.ph || [], deliv: !!r.deliv, last: r.last, v90: r.v90 || 0, visit: null, late: 0,
     area: [r.area, r.street].filter(Boolean).join(' — '),
     items: r.keep.slice(0, 5).map(x => [x[0], null, 'آخر شراء', null, x[1], null]) };
@@ -1119,6 +1120,40 @@ function vitView() {
   });
 }
 
+/* ---------- 🎁 عرض الإيفرزين (27/12، طلبه): مشتريين لوسيون/سبراي إيفرزين من 2024 (الأقراص دوا — برّه). الرسالة معتمدة منه بالنص، من غير أي إضافات ---------- */
+const IVZ_RX = /IVERZINE.*(LOTION|SPRAY)/i, IVZ_LIST = 'عرض إيفرزين';
+const ivzMsg = name => `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة\n\nقبل ما السنة تخلص ✨ حبينا نبدأ معاك الجديدة بنضافة وانتعاش\n\n🎁 *عرض آخر السنة*\n2 لوسيون إيفرزين للشعر + شاور جيل Roses 🌹\n*التلاتة بـ 240 ج بس*\n\nابعتلنا كلمة «العرض» ونوصلهولك لحد باب بيتك 🛵`;
+let IV = { q: '', kind: 'new', shown: 40 };
+function ivzRows() {
+  histIndex(); const rows = [], sent = new Set(LOG.filter(l => l.list === IVZ_LIST).map(l => l.cust));
+  for (const [c, arr] of Object.entries(BYC)) {
+    const keep = arr.filter(x => IVZ_RX.test(x[0])); if (!keep.length) continue;
+    const info = H.cust[c] || ['', [], null, false], name = nm(info[0]);
+    if (!name || (ROLE === 'emp' && owner(c))) continue;
+    if (IV.kind === 'new' && sent.has(+c)) continue;
+    const q = IV.q.trim().toLowerCase();
+    if (q && !name.toLowerCase().includes(q) && !(info[1] || []).join(' ').includes(q)) continue;
+    keep.sort((a, b) => b[1].localeCompare(a[1]));
+    rows.push({ c: +c, name, ph: info[1] || [], deliv: info[3], keep, last: keep[0][1], area: info[4] || '', street: info[5] || '' });
+  }
+  return rows.sort((a, b) => b.last.localeCompare(a.last));         // الأحدث شراءً الأول
+}
+function ivzView() {
+  if (!histGate(ivzView)) return;
+  const rows = ivzRows();
+  const kinds = [['new', 'لسه متبعتلوش'], ['', 'الكل']].map(([k, t]) => `<button class="chip ${IV.kind === k ? 'on' : ''}" data-kind="${k}">${t}</button>`).join('');
+  const html = `<p class="why"><b>🎁 عرض الإيفرزين</b> — 2 لوسيون إيفرزين + شاور Roses بـ 240 ج. كل عميل مسجل اشترى لوسيون أو سبراي إيفرزين من 2024، الأحدث الأول. <b>${N(rows.length)}</b> عميل. بعد ما تبعت دوس «💬 بعتنا واتس».</p>
+    <div class="ctl"><input type="search" id="iq" placeholder="اسم العميل أو التليفون" value="${esc(IV.q)}"></div>
+    <div class="ctl chips">${kinds}</div>
+    <div id="clist">${rows.slice(0, IV.shown).map(r => campCard(r, 'ivz', [], ivzMsg(r.name))).join('') || '<div class="banner">مفيش عملاء بالفلاتر دي.</div>'}</div>
+    ${rows.length > IV.shown ? `<button class="ghost more" id="imore">عرض المزيد (${rows.length - IV.shown})</button>` : ''}`;
+  campShell(html, b => {
+    $('#iq', b).oninput = e => { IV.q = e.target.value; IV.shown = 40; const p = e.target.selectionStart; ivzView(); const i = $('#iq', ROOT); i.focus(); i.setSelectionRange(p, p); };
+    b.querySelectorAll('[data-kind]').forEach(x => x.onclick = () => { IV.kind = x.dataset.kind; IV.shown = 40; ivzView(); });
+    if ($('#imore', b)) $('#imore', b).onclick = () => { IV.shown += 40; ivzView(); };
+  });
+}
+
 // آخر تحديث لبيانات العملاء من السيرفر (زي صفحة الطلبية) — أحمر لو أقدم من يوم ونص
 function updBadge() {
   const el = $('#cupd', ROOT); if (!el) return;
@@ -1225,7 +1260,7 @@ function custView() {
 }
 const custBtn = () => `<button class="${ST.tab === 'cust' ? 'on' : ''}" data-tab="cust">🔍 بحث بعميل</button>`;
 
-function render() { kpis(); updBadge(); bar(); if (ST.tab === 'today') todayView(); else if (ST.tab === 'mine') mineView(); else if (ST.tab === 'baby') babyView(); else if (ST.tab === 'soc') socView(); else if (ST.tab === 'vit') vitView(); else if (ST.tab === 'price') priceView(); else if (ST.tab === 'cust') custView(); else if (ST.tab === 'find') findView(); else if (ST.tab === 'res') resView(); else if (ST.tab === 'log') logView(); else listView(); }
+function render() { kpis(); updBadge(); bar(); if (ST.tab === 'today') todayView(); else if (ST.tab === 'mine') mineView(); else if (ST.tab === 'baby') babyView(); else if (ST.tab === 'soc') socView(); else if (ST.tab === 'vit') vitView(); else if (ST.tab === 'ivz') ivzView(); else if (ST.tab === 'price') priceView(); else if (ST.tab === 'cust') custView(); else if (ST.tab === 'find') findView(); else if (ST.tab === 'res') resView(); else if (ST.tab === 'log') logView(); else listView(); }
 
 /* ---------- أدوات ---------- */
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
