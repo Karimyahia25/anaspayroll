@@ -157,6 +157,8 @@ async function unclaim(id) {
    (7/12، حصة Firebase) كاش **تدريجي** في الجهاز (localStorage): أول فتحة في اليوم بتقرا السجل كله، والفتحات اللي بعدها بتقرا **الجديد بس**
    (`at` بعد آخر واحد معانا − 10 دقايق تداخل، ونشيل المكرر بالـ id). التواصل اللي اتمسح من جهاز تاني بيختفي عندنا بكرة (القراية الكاملة اليومية).
    وبيتحدّث محلياً مع كل تسجيل/مسح. */
+// (27/12) التسجيلات القديمة باسمه العربي تتحسب على الاسم الإنجليزي
+const enWho = rows => { rows.forEach(r => { if (r.byName === 'أحمد طارق') r.byName = 'AHMED TAREK'; }); return rows; };
 const LOGC_KEY = 'crm_log_cache_v2', LOGC_OVERLAP = 10 * 60e3;
 let LOG_ALL = false, LOGC = { fullDay: '' };   // LOG_ALL = السجل اللي في الذاكرة هو سجل الكل (مش سجل موظف واحد)
 const logUid = () => { try { const u = getAuth(getApp()).currentUser; return (u && u.uid) || ''; } catch (e) { return ''; } };
@@ -177,7 +179,7 @@ async function loadAllLog() {
     rows = (await getDocs(query(collection(DB, 'crm_log'), where('day', '>=', cut)))).docs.map(d => ({ _id: d.id, ...d.data() }));
     LOGC = { fullDay: today() };
   }
-  LOG_ALL = true; LOG = rows; logCacheSave();
+  LOG_ALL = true; LOG = enWho(rows); logCacheSave();
   return rows;
 }
 async function saveLog(rec) {
