@@ -3642,7 +3642,7 @@ async function loadStaff(){
       try {
         const ps = []; (await getDocs(collection(db, 'periods'))).forEach(d => ps.push({ id: d.id, at: d.data().at?.seconds || 0 }));
         ps.sort((x, y) => y.at - x.at);
-        if (ps[0]) (await getDocs(collection(db, 'payslips', ps[0].id, 'private'))).forEach(d => put(d.data()));
+        if (ps[0]) for (const sub of ['employees', 'private']) (await getDocs(collection(db, 'payslips', ps[0].id, sub))).forEach(d => put(d.data()));   // الكشف المنشور في employees، والمخفي بس في private
       } catch (e) {}
     }
     const loaded = Object.keys(info).length > 0;
