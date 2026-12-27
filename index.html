@@ -1492,17 +1492,25 @@ async function otMine(){
     const b = await getDocs(query(collection(db, 'permits'), where('uid', '==', ME.uid)));
     b.forEach(d => { const v = d.data(); all.push({ t: v.kind, ...v }); });
     all.sort((x,y) => x.date < y.date ? 1 : -1);
+    const m0 = monthStartIso(), isOldReq = x => x.date < m0 && (x.hours ? x.status !== OT_NEW : x.status !== 'قيد المراجعة');
+    const oldAll = all.filter(isOldReq); all.splice(0, all.length, ...all.filter(x => !isOldReq(x)));
+    const rowOf = x => `<tr><td>${esc(dLabel(x.date))}</td><td>${esc(x.t)}</td><td class="num">${x.hours ? HN(x.hours) + ' ساعة' : (x.days ? x.days + ' يوم' : x.minutes + ' دقيقة')}</td><td style="white-space:normal">${esc(x.reason)}</td><td>${x.hours ? otTag(x.status) : pmTag(x.status)}</td></tr>`;
     box.innerHTML = all.length ? `<div class="scroll"><table>
       <tr><th>اليوم</th><th>النوع</th><th>المقدار</th><th>السبب</th><th>الحالة</th></tr>
       ${all.map(x => `<tr><td>${esc(dLabel(x.date))}</td><td>${esc(x.t)}</td>
         <td class="num">${x.hours ? HN(x.hours) + ' ساعة' : (x.days ? x.days + ' يوم' : x.minutes + ' دقيقة')}</td>
         <td style="white-space:normal">${esc(x.reason)}${x.rejectReason ? '<br><span style="color:var(--red)">سبب الرفض: ' + esc(x.rejectReason) + '</span>' : ''}</td>
         <td>${x.hours ? otTag(x.status) : pmTag(x.status)}</td></tr>`).join('')}</table></div>`
-      : '<p class="sub">مفيش طلبات.</p>';
+      : '<p class="sub">مفيش طلبات عن الشهر ده.</p>';
+    box.innerHTML += archBox(oldAll.length, `<div class="scroll" style="margin-top:8px"><table>
+      <tr><th>اليوم</th><th>النوع</th><th>المقدار</th><th>السبب</th><th>الحالة</th></tr>${oldAll.map(rowOf).join('')}</table></div>`);
   } catch (e) { box.innerHTML = `<p class="err">مشكلة: ${esc(e.code || e.message)}</p>`; }
 }
 
 const REQ_DAYS = 120;
+/* (28/12، طلبه) الإضافي والأذونات: بيظهر الشهر الحالي بس؛ اللي اتقرر فيه (معتمد/مرفوض) من شهور فاتت بيتأرشف في «🗄 الأرشيف» (مقفول افتراضياً). الطلب المستني بيفضل ظاهر مهما كان تاريخه. */
+const monthStartIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; };
+const archBox = (n, inner) => n ? `<details style="margin-top:18px"><summary style="cursor:pointer;font-weight:700">🗄 الأرشيف — الشهور السابقة (${n})</summary>${inner}</details>` : '';
 const daysAgoIso = n => { const d = new Date(Date.now() - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 async function otAdmin(){
   const box = $('otBox'); if (!box) return;
@@ -1512,6 +1520,7 @@ async function otAdmin(){
     snap.forEach(d => list.push({ id: d.id, ...d.data() }));
   } catch (e) { box.innerHTML = `<p class="err">مشكلة: ${esc(e.code || e.message)}</p>`; return; }
   list.sort((a,b) => a.date < b.date ? 1 : -1);
+  const m0 = monthStartIso(), old = list.filter(x => x.date < m0 && x.status !== OT_NEW); list = list.filter(x => !(x.date < m0 && x.status !== OT_NEW));
   const isAdm = ROLE === 'admin';
   const mine = list.filter(x => x.status === OT_NEW);
   const done = list.filter(x => x.status === OT_OK || x.status === OT_MGR);
@@ -1542,6 +1551,8 @@ async function otAdmin(){
       <tr><th>اليوم</th><th>الموظف</th><th>ساعات</th><th>سبب الرفض</th></tr>
       ${rest.map(x => `<tr><td>${esc(dLabel(x.date))}</td><td>${esc(x.name)}</td><td class="num">${HN(x.hours)}</td>
         <td style="white-space:normal">${esc(x.rejectReason || '')}</td></tr>`).join('')}</table></div>` : ''}
+    ${archBox(old.length, `<div class="scroll" style="margin-top:8px"><table><tr><th>اليوم</th><th>الموظف</th><th>ساعات</th><th>السبب</th><th>الحالة</th></tr>
+      ${old.map(x => `<tr><td>${esc(dLabel(x.date))}</td><td>${esc(x.name)}</td><td class="num">${HN(x.hours)}</td><td style="white-space:normal">${esc(x.reason)}</td><td>${otTag(x.status)}</td></tr>`).join('')}</table></div>`)}
     ${isAdm ? `<div style="margin-top:16px"><button class="sm" onclick="reqExport()">⬇ تحميل الطلبات المعتمدة للمرتب</button></div>` : ''}
     <div class="note">من أكتوبر: الساعات المدفوعة في اليوم = ساعات الوردية بس، والزيادة عنها بتتدفع <b>لو عليها وقت إضافي معتمد هنا</b> (وبحد أقصى الوقت اللي اتشغل فعلاً).
       قبل كل رفعة للمرتبات دوس "تحميل الطلبات المعتمدة" — الملف بيدخل شيت المرتبات وبيتحسب لوحده.</div>`;
@@ -1599,6 +1610,7 @@ async function pmAdmin(){
     snap.forEach(d => list.push({ id: d.id, ...d.data() }));
   } catch (e) { box.innerHTML = `<p class="err">مشكلة: ${esc(e.code || e.message)}</p>`; return; }
   list.sort((a,b) => a.date < b.date ? 1 : -1);
+  const m0 = monthStartIso(), old = list.filter(x => x.date < m0 && x.status !== 'قيد المراجعة'); list = list.filter(x => !(x.date < m0 && x.status !== 'قيد المراجعة'));
   const isAdm = ROLE === 'admin';
   const wait = list.filter(x => x.status === 'قيد المراجعة');
   const ok = list.filter(x => x.status === 'معتمد');
@@ -1624,6 +1636,7 @@ async function pmAdmin(){
     ${wait.length ? wait.map(card).join('') : '<p class="sub">مفيش طلبات مستنية.</p>'}
     ${ok.length ? `<h2 style="margin-top:18px">الأذون المعتمدة</h2>${tbl(ok)}` : ''}
     ${no.length ? `<h2 style="margin-top:18px">المرفوضة</h2>${tbl(no)}` : ''}
+    ${archBox(old.length, tbl(old))}
     ${isAdm ? `<div style="margin-top:16px"><button class="sm" onclick="reqExport()">⬇ تحميل الطلبات المعتمدة للمرتب</button></div>` : ''}
     <div class="note">الإذن المعتمد بيشيل تأخير اليوم ده من الحساب. الأجازة الاستثنائية غير مدفوعة، بس <b>من غير جزاء الغياب</b>.
       الاتنين بيدخلوا شيت المرتبات من ملف "تحميل الطلبات المعتمدة" قبل كل رفعة.</div>`;
