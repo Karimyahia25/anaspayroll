@@ -640,7 +640,7 @@ function parseBook(wb){
 const SAL_MAP = {};
 [['كود البيع','id'],['مبيعات؟','kind'],['نوعية البيع','type'],['كود العميل','custCode'],
  ['اسم العميل','cust'],['التاريخ','date'],['الوقت','time'],['المجموع','total'],
- ['الخصم','disc'],['المدفوع','paid'],['اسم البائع','seller'],['الصنف','item'],['بعد الخصم','net'],['أول مرة للعميل','first']].forEach(([a,k]) => SAL_MAP[norm(a)] = k);
+ ['الخصم','disc'],['المدفوع','paid'],['اسم البائع','seller'],['الصنف','item'],['بعد الخصم','net'],['أول مرة للعميل','first'],['فئة التصنيف','cat']].forEach(([a,k]) => SAL_MAP[norm(a)] = k);
 
 const ITM_MAP = {};
 [['الصنف','item'],['الكمية','qty'],['سعر البيع','price'],['المجموع','total'],
@@ -702,6 +702,9 @@ let SOCIAL_ORDER = { from: new Date(2026, 10, 1), each: 5, cut: 0.2 };   // (4/1
 let SOCIAL_MARK = 'سوشيال';
 const socialPaid = n => Math.round((+n || 0) * (1 - SOCIAL_ORDER.cut));
 /* (4/12، طلبه) الحافز على أول مرة العميل ياخد من الصيدلية بس — عمود «أول مرة للعميل» في ملف المبيعات (السيرفر بيحسبه). ملف قديم من غير العمود = زي الأول */
+/* (28/12، قراره) مرتجعات السوشيال بتتخصم من حافز الموظف اللي عمل فاتورة المرتجع: فاتورة مرتجع فيها صنف من أصناف الحملة (حفاضات MOLFIX · ألبان فئة MILK · LIMITLESS · IVERZINE · ROSES SHOWER) = أوردر واحد بيتشال من العدد المدفوع (5 ج) */
+const isSocialProd = (item, cat) => { const n = String(item == null ? '' : item).toUpperCase(); return /MOLFIX|LIMITLESS|IVERZINE|ROSES SHOWER/.test(n) || String(cat == null ? '' : cat).trim().toUpperCase() === 'MILK'; };
+const isSocialReturn = x => x.ret && x.socProd && x.dt >= SOCIAL_ORDER.from && x.seller && x.seller.toLowerCase() !== 'social';
 const isSocialOrder = x => !x.ret && x.first !== false && SOCIAL_ORDER.each > 0 && x.dt >= SOCIAL_ORDER.from && x.cust.includes(SOCIAL_MARK)
   && x.seller && x.seller.toLowerCase() !== 'social';
 function parseSales(wb, ps, pe, rates){
@@ -732,6 +735,7 @@ function parseSales(wb, ps, pe, rates){
       inv.set(id, x); }
     /* المبيعات بعد خصم السطر (زي إجمالي السيستم) لو الملف فيه عمود «بعد الخصم» — البوشينج بيفضل على قيمة البيع قبل الخصم */
     const v = nz(o.total); x.total += (o.net != null && o.net !== '') ? nz(o.net) : v;
+    if (x.ret && isSocialProd(o.item, o.cat)) x.socProd = true;   // (28/12) فاتورة مرتجع فيها صنف من أصناف حملة السوشيال
     if (hasItem && o.item){
       const name = String(o.item).toUpperCase();
       if (name.includes('$$') && !isSocialSale(o.seller, o.cust)){
@@ -790,9 +794,10 @@ function buildKPI(people, sales, items, W0, crmFn){
   sales.forEach(r => {
     const s = r.seller; if (!s) return;
     const b = bySeller[s] = bySeller[s] || { invoices:0, net:0, gross:0, rets:0, retVal:0,
-      cust:0, deliv:0, vals:[], social:0 };
+      cust:0, deliv:0, vals:[], social:0, socRet:0 };
     b.net += r.total;
     if (isSocialOrder(r)) b.social++;
+    if (isSocialReturn(r)) b.socRet++;
     if (r.ret) { b.rets++; b.retVal += r.total; }
     else { b.invoices++; b.gross += r.total; b.vals.push(r.total);
       if (r.hasCust) b.cust++; if (r.type.includes('توصيل')) b.deliv++; }
@@ -818,7 +823,7 @@ function buildKPI(people, sales, items, W0, crmFn){
       pushValue: Math.round(it.pushValue*100)/100,
       pushComm: commOK ? Math.round(it.pushComm*100)/100 : 0,
       pushPct: b.gross ? it.pushValue / b.gross : 0,
-      socialN: b.social, socialBonus: socialPaid(b.social) * SOCIAL_ORDER.each });
+      socialN: b.social, socialRet: b.socRet, socialBonus: Math.max(0, socialPaid(b.social) - b.socRet) * SOCIAL_ORDER.each });
   });
 
   const inc = rows.filter(r => r.include);
@@ -1030,7 +1035,9 @@ async function renderEmp(){
     x.value < 0 ? 'minus' : 'plus'));
   if (d.pushAuto) br += R('عمولة البوشينج', (d.pushAuto < 0 ? '− ' : '+ ') + F(Math.abs(d.pushAuto)) + ' ج',
     d.pushAuto < 0 ? 'minus' : 'plus');
-  if (d.socialAuto) br += R(`حافز أوردر السوشيال (${d.socialN || 0} أوردر − ${SOCIAL_ORDER.cut * 100}% = ${socialPaid(d.socialN)} × ${SOCIAL_ORDER.each} ج)`, '+ ' + F(d.socialAuto) + ' ج', 'plus');
+  { const sg = socialPaid(d.socialN) * SOCIAL_ORDER.each;   // العدد المدفوع (بعد التخفيض الثابت) × 5 ج — من غير ذكر نسبة التخفيض
+    if (sg) br += R(`حافز أوردر السوشيال (${socialPaid(d.socialN)} أوردر × ${SOCIAL_ORDER.each} ج)`, '+ ' + F(sg) + ' ج', 'plus');
+    if (sg - (+d.socialAuto || 0) > 0) br += R(`مرتجعات سوشيال (${d.socialRet || 0} مرتجع × ${SOCIAL_ORDER.each} ج)`, '− ' + F(sg - (+d.socialAuto || 0)) + ' ج', 'minus'); }
   if (d.lateDed) br += R(`خصم التأخير (${(d.q||0)+(d.half||0)} مرة)`, '− ' + F(d.lateDed) + ' ج', 'minus');
   if (d.absPen) br += R(`جزاء غياب (${d.absDays||0} يوم)`, '− ' + F(d.absPen) + ' ج', 'minus');
   if (d.adminPen) br += R('جزاءات إدارية', '− ' + F(d.adminPen) + ' ج', 'minus');
@@ -3092,7 +3099,7 @@ function payPanel(rows){
       {label:'خصم التأخير', value:F(sum('lateDed'))+' ج', k:'late'},
       {label:'الحوافز', value:F(sum('bonus') - comm - soc)+' ج', k:'bon'},
       {label:'عمولة البوشينج', value:F(comm)+' ج', k:'push'},
-      {label:'حافز أوردر السوشيال', value:F(soc)+' ج', sub:`${SOCIAL_ORDER.each} ج × ${tot.reduce((a,r)=>a+socialPaid(r.socialN),0)} أوردر (بعد خصم ${SOCIAL_ORDER.cut * 100}% من ${tot.reduce((a,r)=>a+(+r.socialN||0),0)})`, k:'social'},
+      {label:'حافز أوردر السوشيال', value:F(soc)+' ج', sub:`${SOCIAL_ORDER.each} ج × ${tot.reduce((a,r)=>a+socialPaid(r.socialN),0)} أوردر (بعد خصم ${SOCIAL_ORDER.cut * 100}% من ${tot.reduce((a,r)=>a+(+r.socialN||0),0)}) − ${tot.reduce((a,r)=>a+(+r.socialRet||0),0)} مرتجع`, k:'social'},
       {label:'جزاءات إدارية', value:F(sum('adminPen'))+' ج', k:'pen'},
       {label:'المسحوبات', value:F(sum('adv'))+' ج', k:'adv'}], 'tileBox')}
     <div id="tileBox"></div>
@@ -3163,7 +3170,9 @@ window.drill = uid => {
   (r.extra || []).forEach(x => br += R(x.label, (x.value < 0 ? '− ' : '+ ') + F(Math.abs(x.value)) + ' ج',
     x.value < 0 ? 'minus' : 'plus'));
   if (+r.pushAuto) br += R('عمولة البوشينج', '+ ' + F(r.pushAuto) + ' ج', 'plus');
-  if (+r.socialAuto) br += R(`حافز أوردر السوشيال (${r.socialN || 0} أوردر − ${SOCIAL_ORDER.cut * 100}% = ${socialPaid(r.socialN)})`, '+ ' + F(r.socialAuto) + ' ج', 'plus');
+  { const sg = socialPaid(r.socialN) * SOCIAL_ORDER.each;
+    if (sg) br += R(`حافز أوردر السوشيال (${socialPaid(r.socialN)} أوردر × ${SOCIAL_ORDER.each} ج)`, '+ ' + F(sg) + ' ج', 'plus');
+    if (sg - (+r.socialAuto || 0) > 0) br += R(`مرتجعات سوشيال (${r.socialRet || 0} مرتجع × ${SOCIAL_ORDER.each} ج)`, '− ' + F(sg - (+r.socialAuto || 0)) + ' ج', 'minus'); }
   if (+r.lateDed) br += R(`خصم التأخير (${(r.q||0)+(r.half||0)} مرة)`, '− ' + F(r.lateDed) + ' ج', 'minus');
   if (+r.absPen) br += R(`جزاء غياب (${r.absDays||0} يوم)`, '− ' + F(r.absPen) + ' ج', 'minus');
   if (+r.adminPen) br += R('جزاءات إدارية', '− ' + F(r.adminPen) + ' ج', 'minus');
@@ -3316,9 +3325,9 @@ const autoComm = code => {
   return k && k.commOK ? Math.round(k.pushComm * 100) / 100 : 0;
 };
 const autoSocial = code => {
-  if (!KPI) return { n: 0, amt: 0 };
+  if (!KPI) return { n: 0, amt: 0, ret: 0 };
   const k = KPI.rows.find(x => String(x.code) === String(code));
-  return k ? { n: k.socialN || 0, amt: k.socialBonus || 0 } : { n: 0, amt: 0 };
+  return k ? { n: k.socialN || 0, amt: k.socialBonus || 0, ret: k.socialRet || 0 } : { n: 0, amt: 0, ret: 0 };
 };
 const manualPush = p => (p.extra || []).filter(x => /pushing|بوشينج/i.test(String(x.label)))
   .reduce((a, x) => a + (+x.value || 0), 0);
@@ -3490,7 +3499,7 @@ window.publish = async () => {
     rec.pushAuto = pc;
     if (pc){ rec.bonus = (+p.bonus || 0) + pc; rec.net = Math.round(((+p.net || 0) + pc) * 100) / 100; }
     const so = autoSocial(code);
-    rec.socialAuto = so.amt; rec.socialN = so.n;
+    rec.socialAuto = so.amt; rec.socialN = so.n; rec.socialRet = so.ret;
     if (so.amt){ rec.bonus = (+rec.bonus || 0) + so.amt; rec.net = Math.round(((+rec.net || 0) + so.amt) * 100) / 100; }
     const cp = cashPen(code);
     rec.cashPen = cp.pen; rec.cashN = cp.n;
