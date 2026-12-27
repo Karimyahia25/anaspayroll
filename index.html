@@ -552,12 +552,14 @@ function parseBook(wb){
       const ii = H.findIndex(c => norm(c) === norm('مشمول في تقييم المبيعات'));
       const mi = H.findIndex(c => norm(c) === norm('مستحق عمولة البوشينج'));
       const bi = H.findIndex(c => norm(c) === norm('ينشر كشفه'));
+      const hi = H.findIndex(c => norm(c) === norm('معدل الساعة الفعلي')), shi = H.findIndex(c => norm(c) === norm('ساعات الوردية المعتادة'));   // (29/12) كارت الموظف في تبويب الموظفين
       for (let i = eh+1; i < empG.length; i++){
         const r = empG[i] || []; if (!r[ci]) continue;
         jobs[String(r[ci]).trim()] = { job: ji >= 0 ? r[ji] : '', status: si >= 0 ? r[si] : '',
           posName: pi >= 0 ? r[pi] : '', include: ii >= 0 ? r[ii] : '',
           comm: mi >= 0 ? r[mi] : (ii >= 0 ? r[ii] : ''),
-          noPublish: bi >= 0 && String(r[bi] || '').includes('لا') };
+          noPublish: bi >= 0 && String(r[bi] || '').includes('لا'),
+          hourly: hi >= 0 ? +r[hi] || 0 : 0, shiftH: shi >= 0 ? Math.round((+r[shi] || 0) * 100) / 100 : 0 };
       }
     }
   }
@@ -581,6 +583,8 @@ function parseBook(wb){
     o.job = j.job || ''; o.status = j.status || '';
     o.posName = j.posName || ''; o.include = j.include || ''; o.comm = j.comm || '';
     o.noPublish = !!j.noPublish;
+    if (!o.hourly && j.hourly) o.hourly = j.hourly;
+    o.shiftH = j.shiftH || 0;
     o.days = [];
     people.push(o);
   }
@@ -3613,13 +3617,33 @@ window.publish = async () => {
 async function loadStaff(){
   try {
     const snap = await getDocs(collection(db, 'staff'));
-    const rows = [];
-    snap.forEach(d => { const v = d.data(); rows.push(`<tr><td>${esc(v.code)}</td><td>${esc(v.name)}</td>
-      <td>${esc(v.job || '')}</td><td><code>${esc(emailFor(v.code))}</code></td></tr>`); });
-    $('staffBox').innerHTML = rows.length
-      ? `<div class="scroll"><table><tr><th>الكود</th><th>الاسم</th><th>الوظيفة</th><th>حساب الدخول</th></tr>
-         ${rows.join('')}</table></div>
-         <div class="note">لو موظف نسي رقمه السري: Firebase Console ← Authentication ← Users ← دوس على حسابه ← Reset password.
+    /* (29/12، طلبه) كارت مختصر لكل موظف: الاسم · كود البصمة · سعر الساعة · مدة الشيفت · الإيميل.
+       سعر الساعة ومدة الشيفت من الوورك بوك المفتوح دلوقتي، وإلا من آخر كشف منشور (مخزّن عند الأدمن بس — مش في staff علشان الكاشير/الفيدر بيقروها). */
+    const info = {};
+    if (PARSED) PARSED.people.forEach(p => { info[String(p.code).trim()] = { rate: p.hourly, shiftH: p.shiftH }; });
+    else {
+      try {
+        const ps = []; (await getDocs(collection(db, 'periods'))).forEach(d => ps.push({ id: d.id, at: d.data().at?.seconds || 0 }));
+        ps.sort((a, b) => b.at - a.at);
+        if (ps[0]) (await getDocs(collection(db, 'payslips', ps[0].id, 'private'))).forEach(d => { const v = d.data(); if (v.code != null) info[String(v.code).trim()] = { rate: v.hourly, shiftH: v.shiftH }; });
+      } catch (e) {}
+    }
+    const num = x => (+x || +x === 0) && +x ? String(Math.round(+x * 100) / 100).replace(/\.0+$/, '') : '—';
+    const list = []; snap.forEach(d => list.push(d.data()));
+    list.sort((a, b) => (+a.code || 0) - (+b.code || 0));
+    const cards = list.map(v => { const i = info[String(v.code).trim()] || {};
+      return `<div style="border:1px solid var(--line,#e2e8f0);border-radius:12px;padding:11px 13px;background:var(--card,#fff)">
+        <div style="font-weight:700;font-size:15px">${esc(v.name)} <span class="sub" style="font-weight:400">${esc(v.job || '')}</span></div>
+        <div style="display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:7px;font-size:13px">
+          <span class="sub">كود البصمة</span><b>${esc(v.code)}</b>
+          <span class="sub">سعر الساعة</span><b>${i.rate ? num(i.rate) + ' ج' : '—'}</b>
+          <span class="sub">مدة الشيفت</span><b>${i.shiftH ? num(i.shiftH) + ' ساعة' : '—'}</b>
+          <span class="sub">الإيميل</span><code style="direction:ltr;text-align:left;word-break:break-all">${esc(emailFor(v.code))}</code>
+        </div></div>`; });
+    $('staffBox').innerHTML = cards.length
+      ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px">${cards.join('')}</div>
+         <div class="note">سعر الساعة ومدة الشيفت بيتقروا من الوورك بوك لو مفتوح، وإلا من آخر كشف منشور (لو ظهرت «—» انشر الكشف مرة تانية).
+         لو موظف نسي رقمه السري: Firebase Console ← Authentication ← Users ← دوس على حسابه ← Reset password.
          التطبيق مش بيقدر يغيّر رقم سري لحد تاني، ده مقصود عشان الأمان.</div>`
       : `<p class="sub">لسه مفيش حسابات. هتتعمل لوحدها أول ما تنشر أول كشف.</p>`;
   } catch (e) { $('staffBox').innerHTML = `<p class="err">مشكلة: ${e.code}</p>`; }
