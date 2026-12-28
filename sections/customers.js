@@ -245,7 +245,7 @@ function kpis() {
     <div style="border-color:#1B7F3B"><div class="l">اشتروا بعد التواصل (7 أيام)</div><div class="v">${N(wk.won.length)}</div><div class="l">${M(wk.rev)}</div></div>`;
   $('#cmeta', ROOT).textContent = `آخر تحديث من السيرفر: ${META.at || '—'} · الأرقام على مشتريات لحد ${D(META.ref)}`;
 }
-const campBtns = () => `<button class="${ST.tab === 'baby' ? 'on' : ''}" data-tab="baby">🍼 حفاضات ولبن</button><button class="${ST.tab === 'soc' ? 'on' : ''}" data-tab="soc">📣 عملاء السوشيال</button><button class="${ST.tab === 'vit' ? 'on' : ''}" data-tab="vit">💊 فيتامينات</button><button class="${ST.tab === 'ivz' ? 'on' : ''}" data-tab="ivz">🎁 عرض الإيفرزين</button><button class="${ST.tab === 'price' ? 'on' : ''}" data-tab="price">💰 أسعار اتغيرت${PR.rows ? `<span class="n">${priceRows().length}</span>` : ''}</button>`;
+const campBtns = () => `<button class="${ST.tab === 'baby' ? 'on' : ''}" data-tab="baby">🍼 حفاضات ولبن</button><button class="${ST.tab === 'soc' ? 'on' : ''}" data-tab="soc">📣 عملاء السوشيال</button><button class="${ST.tab === 'vit' ? 'on' : ''}" data-tab="vit">💊 فيتامينات</button><button class="${ST.tab === 'ivz' ? 'on' : ''}" data-tab="ivz">🎁 عرض الإيفرزين</button><button class="${ST.tab === 'top' ? 'on' : ''}" data-tab="top">⭐ أهم 70 عميل</button><button class="${ST.tab === 'price' ? 'on' : ''}" data-tab="price">💰 أسعار اتغيرت${PR.rows ? `<span class="n">${priceRows().length}</span>` : ''}</button>`;
 const todayBtn = () => `<button class="${ST.tab === 'today' ? 'on' : ''}" data-tab="today">🎯 هدف اليوم<span class="n">${todayDone()}${ROLE === 'emp' ? '/' + DAILY_TARGET : ''}</span></button>`;
 function bar() {
   const cnt = s => CARDS.filter(c => c.status === s && !(ST.hideDone && contactedRecently(c)) && !(ROLE === 'emp' && owner(c.id))).length;
@@ -324,7 +324,7 @@ const addSite = m => /anasnehila\.com/.test(m) ? m : `${m}\n\n${SITE_LINE}`;
 /* (11/12، طلبه) رسايل بتشجّع على الاستفسار: سطر «عندك أي استفسار؟ صيدلي متخصص هيرد عليك فوراً» قبل المعلومة (لو الرسالة فيها «استفسار» أصلاً مبيتكررش) */
 const ASK_LINE = 'عندك أي استفسار؟ ابعتلنا وصيدلي متخصص هيرد عليك فوراً 💬';
 const addAsk = m => /استفسار/.test(m) ? m : `${m}\n${ASK_LINE}`;
-const msgOf = c => c.camp === 'ivz' ? String(c.msg || '') : socFix(c, addSite(withTip(c, addAsk(baseMsg(c)))));   // رسالة العرض بالنص المعتمد
+const msgOf = c => c.camp === 'ivz' || c.camp === 'top' ? String(c.msg || '') : socFix(c, addSite(withTip(c, addAsk(baseMsg(c)))));   // رسالة العرض بالنص المعتمد
 function refreshMsg(id, el) {                              // بعد تغيير النصيحة: نحدّث نص الرسالة في الكارت ونفتحه
   const card = el.closest('.cc'), c = cardFor(id), d = card && card.querySelector('details.msg'); if (!d) return;
   d.querySelector('pre').textContent = msgOf(c); d.open = true;
@@ -365,7 +365,7 @@ function card(c) {
       <div class="meta">${c.grp.map(x => `<span class="bd" style="background:${(GRP[x] || GRP.med)[1]}">${(GRP[x] || GRP.med)[0]}</span>`).join('')}
         ${c.deliv ? '<span class="bd dl">عميل توصيل</span>' : ''}${hasDisc(c.name) ? '<span class="bd" style="background:#C2417A">عميل خصم</span>' : ''}${c.leak ? '<span class="bd lk">غالباً بيجيب جزء من برا</span>' : ''}
         <div class="when">${when}</div>${remindDue(c) ? `<div class="when" style="color:#B0761F">⏰ فكّرني النهارده${(logsOf(c.id)[0] || {}).note ? ' — ' + esc(logsOf(c.id)[0].note) : ''}</div>` : ''}${c.status !== 'بعد' && seen ? `<div>${seen}</div>` : ''}${c.area && c.area !== 'مش متسجل' ? `<div>📍 ${esc(c.area)}</div>` : ''}</div></div>
-      ${c.camp ? (c.v90 ? `<div class="val">${M(c.v90)}<div class="meta" style="text-align:left">آخر 90 يوم</div></div>` : '')
+      ${c.camp ? (c.v90 ? `<div class="val">${M(c.v90)}<div class="meta" style="text-align:left">${c.camp === 'top' ? 'في السنة' : 'آخر 90 يوم'}</div></div>` : '')
         : `<div class="val">${M(c.monthly)}<div class="meta" style="text-align:left">${c.grp[0] === 'lapsed' ? 'كان بيدفع في الشهر' : 'في الشهر'}</div></div>`}</div>
     <ul class="its">${its}</ul>
     <div class="ph">${c.phones.length ? c.phones.map(phBtn).join('') : '<span class="meta">مفيش رقم متسجل</span>'}</div>
@@ -417,7 +417,7 @@ function hooks(b) {
 }
 // الكارت من قايمة النهارده، ولو العميل خرج منها: النسخة اللي اتحفظت لما الموظف حط اسمه
 const CUSTOM = {};                                        // كروت تبويبات الحملات (حفاضات ولبن / سوشيال) — مش في القوايم اليومية
-const cardFor = id => (['baby', 'soc', 'vit', 'ivz', 'price', 'find', 'cust'].includes(ST.tab) && CUSTOM[id]) || cardOf(id);
+const cardFor = id => (['baby', 'soc', 'vit', 'ivz', 'top', 'price', 'find', 'cust'].includes(ST.tab) && CUSTOM[id]) || cardOf(id);
 const cardOf = id => CARDS.find(c => c.id === id) || (CLAIM[id] && CLAIM[id].d ? JSON.parse(CLAIM[id].d) : null);
 function myCards() {
   return Object.keys(CLAIM).filter(id => mine(+id)).map(id => cardOf(+id)).filter(Boolean);
@@ -1001,8 +1001,8 @@ function lastBox(id) {
 // (12/11) كروت الحملات بقت نفس الكارت الأساسي (card): زرار «أنا هتابعه»، «عملائي»، النصيحة، وتسجيل النتيجة بعد الحجز.
 // camp: 'baby' | 'soc' · grp: مفاتيح GRP · tk: أنواع النصايح ('d' حفاضات / 'm' لبن) · الكارت بيتحفظ كنسخة لما الموظف يحجزه.
 function campCard(r, camp, grp, msg, tk) {
-  const tk2 = camp === 'price' || camp === 'ivz' ? '' : (tkOfCust(r.c) || tk || '');
-  CUSTOM[r.c] = { id: r.c, name: r.name, status: camp === 'soc' ? 'سوشيال' : camp === 'vit' ? 'فيتامينات' : camp === 'price' ? 'سعر اتغير' : camp === 'ivz' ? IVZ_LIST : 'حفاضات ولبن', monthly: 0, msg, camp, grp, tk: tk2 || undefined,
+  const tk2 = camp === 'price' || camp === 'ivz' || camp === 'top' ? '' : (tkOfCust(r.c) || tk || '');
+  CUSTOM[r.c] = { id: r.c, name: r.name, status: camp === 'soc' ? 'سوشيال' : camp === 'vit' ? 'فيتامينات' : camp === 'price' ? 'سعر اتغير' : camp === 'ivz' ? IVZ_LIST : camp === 'top' ? 'أهم العملاء' : 'حفاضات ولبن', monthly: 0, msg, camp, grp, tk: tk2 || undefined,
     phones: r.ph || [], deliv: !!r.deliv, last: r.last, v90: r.v90 || 0, visit: null, late: 0,
     area: [r.area, r.street].filter(Boolean).join(' — '),
     items: r.keep.slice(0, 5).map(x => [x[0], null, 'آخر شراء', null, x[1], null]) };
@@ -1154,6 +1154,39 @@ function ivzView() {
   });
 }
 
+/* ---------- ⭐ أهم 70 عميل (28/12، طلبه): السيرفر بيرتّبهم بصافي مشتريات آخر سنة واللي اشتروا خلال 40 يوم (crm/top) ---------- */
+let TOP = null, TP = { q: '', shown: 70 };
+const TOP_OFFER_END = '2027-01-01';   // (28/12) الرسالة معتمدة منه بالنص؛ بعد الجمعة 1/1 سطور العرض بتختفي لوحدها
+const topMsg = name => `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة\n\nحضرتك مش مجرد عميل، إنت صاحب مكان 🤍\nوثقتك فينا طول السنة شرف كبير لينا.\n\n${today() <= TOP_OFFER_END ? 'علشان كده عاملين لحضرتك حاجة مخصوصة:\n🎁 خصم يصل لـ 15% على كل مشترياتك لحد الجمعة 1/1\n🎟️ ومع أي طلب خلال المدة دي، اسم حضرتك يدخل سحب على فاوتشر مشتريات بـ 500 ج من الصيدلية\n\n' : ''}ابعتلنا طلبك، ونوصلك لحد باب بيتك 🛵\nكل سنة وحضرتك بخير ✨ وبصحة وسعاده`;
+async function loadTop() {
+  if (TOP) return;
+  if (LOCAL) { TOP = LOCAL.top || { none: true }; return; }
+  const d = await getDoc(doc(DB, 'crm', 'top'));
+  TOP = d.exists() ? JSON.parse(d.data().d) : { none: true };
+}
+function topView() {
+  if (!histGate(topView)) return;
+  const body = $('#cbody', ROOT);
+  if (!TOP) {
+    body.innerHTML = '<div class="card"><p class="sub">جاري التحميل…</p></div>';
+    loadTop().then(topView).catch(e => { body.innerHTML = `<div class="banner bad">مقدرتش أحمّل القايمة: ${esc(e.code || e.message)}</div>`; });
+    return;
+  }
+  if (TOP.none) { TOP = null; body.innerHTML = '<div class="banner">لسه السيرفر مرفعش قايمة أهم العملاء — هتظهر بعد أول تحديث.</div>'; return; }
+  histIndex(); const q = TP.q.trim().toLowerCase();
+  const rows = TOP.rows.map(([c, total, visits, last], i) => {
+    const info = H.cust[c] || ['', [], null, false];
+    return { c, rank: i + 1, total, visits, last, name: nm(info[0]) || String(c), ph: info[1] || [], deliv: info[3], area: info[4] || '', street: info[5] || '',
+      keep: [...(BYC[c] || [])].sort((a, b) => b[1].localeCompare(a[1])).slice(0, 4) };
+  }).filter(r => !(ROLE === 'emp' && owner(r.c)) && (!q || r.name.toLowerCase().includes(q) || r.ph.join(' ').includes(q)));
+  const html = `<p class="why"><b>⭐ أهم 70 عميل</b> — أعلى صافي مشتريات في آخر 12 شهر، بشرط يكون اشترى في آخر ${TOP.active} يوم (لحد ${D(TOP.ref)}). مرتبين من الأكبر. <b>${N(rows.length)}</b> عميل.</p>
+    <div class="ctl"><input type="search" id="tq" placeholder="اسم العميل أو التليفون" value="${esc(TP.q)}"></div>
+    <div id="clist">${rows.map(r => campCard({ ...r, v90: r.total }, 'top', [], topMsg(r.name))).join('') || '<div class="banner">مفيش عملاء بالبحث ده.</div>'}</div>`;
+  campShell(html, b => {
+    $('#tq', b).oninput = e => { TP.q = e.target.value; const p = e.target.selectionStart; topView(); const i = $('#tq', ROOT); i.focus(); i.setSelectionRange(p, p); };
+  });
+}
+
 // آخر تحديث لبيانات العملاء من السيرفر (زي صفحة الطلبية) — أحمر لو أقدم من يوم ونص
 function updBadge() {
   const el = $('#cupd', ROOT); if (!el) return;
@@ -1260,7 +1293,7 @@ function custView() {
 }
 const custBtn = () => `<button class="${ST.tab === 'cust' ? 'on' : ''}" data-tab="cust">🔍 بحث بعميل</button>`;
 
-function render() { kpis(); updBadge(); bar(); if (ST.tab === 'today') todayView(); else if (ST.tab === 'mine') mineView(); else if (ST.tab === 'baby') babyView(); else if (ST.tab === 'soc') socView(); else if (ST.tab === 'vit') vitView(); else if (ST.tab === 'ivz') ivzView(); else if (ST.tab === 'price') priceView(); else if (ST.tab === 'cust') custView(); else if (ST.tab === 'find') findView(); else if (ST.tab === 'res') resView(); else if (ST.tab === 'log') logView(); else listView(); }
+function render() { kpis(); updBadge(); bar(); if (ST.tab === 'today') todayView(); else if (ST.tab === 'mine') mineView(); else if (ST.tab === 'baby') babyView(); else if (ST.tab === 'soc') socView(); else if (ST.tab === 'vit') vitView(); else if (ST.tab === 'ivz') ivzView(); else if (ST.tab === 'top') topView(); else if (ST.tab === 'price') priceView(); else if (ST.tab === 'cust') custView(); else if (ST.tab === 'find') findView(); else if (ST.tab === 'res') resView(); else if (ST.tab === 'log') logView(); else listView(); }
 
 /* ---------- أدوات ---------- */
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
