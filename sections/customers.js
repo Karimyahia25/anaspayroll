@@ -373,7 +373,7 @@ function card(c) {
     <ul class="its">${its}</ul>
     <div class="ph">${c.phones.length ? c.phones.map(phBtn).join('') : '<span class="meta">مفيش رقم متسجل</span>'}</div>
     <details class="msg"><summary>الرسالة</summary><pre>${esc(msgOf(c))}</pre></details>
-    <div class="act"><button class="ghost" data-copy="${c.id}">📋 نسخ الرسالة</button>${noteBtn(c.id)}
+    <div class="act"><button class="ghost" data-copy="${c.id}">📋 نسخ الرسالة</button>${c.camp === 'top' ? topImgBtn() : ''}${noteBtn(c.id)}
       ${TIPS_ON && tkOf(c) ? `<button class="ghost" data-newtip="${c.id}">🔄 غيّر النصيحة</button><button class="ghost" data-notip="${c.id}">${NOTIP[c.id] ? '💡 بنصيحة' : '🚫 من غير نصيحة'}</button>` : ''}
       ${ROLE === 'emp' && !ow ? `<button data-claim="${c.id}">✋ أنا هتابعه</button>` : ''}
       ${edit && (ROLE !== 'emp' || me) ? RES.map(([k, t, cl]) => `<button class="r-${cl}" data-res="${k}" data-id="${c.id}">${t}</button>`).join('') : ''}</div>
@@ -401,6 +401,7 @@ const wireCpn = b => b.querySelectorAll('[data-cpn]').forEach(x => x.onclick = (
 // أزرار الكارت (القوايم + عملائي)
 function hooks(b) {
   b.querySelectorAll('[data-prof]').forEach(x => x.onclick = () => openProfile(+x.dataset.prof));
+  b.querySelectorAll('[data-img]').forEach(x => x.onclick = copyImg);
   b.querySelectorAll('[data-copy]').forEach(x => x.onclick = () => { const c = cardFor(+x.dataset.copy), t = tipFor(c); if (t) TIPSENT[c.id] = t.id; else delete TIPSENT[c.id]; copy(msgOf(c)); });
   b.querySelectorAll('[data-newtip]').forEach(x => x.onclick = () => { const id = +x.dataset.newtip; TIPSHIFT[id] = (TIPSHIFT[id] || 0) + 1; delete NOTIP[id]; refreshMsg(id, x);
     const nb = x.parentElement.querySelector('[data-notip]'); if (nb) nb.textContent = '🚫 من غير نصيحة'; });
@@ -1161,6 +1162,20 @@ function ivzView() {
 let TOP = null, TP = { q: '', shown: 70 };
 const TOP_OFFER_END = '2027-01-01';   // (28/12) الرسالة معتمدة منه بالنص؛ بعد الجمعة 1/1 سطور العرض بتختفي لوحدها
 const topMsg = name => `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة\n\nحضرتك مش مجرد عميل، إنت صاحب مكان 🤍\nوثقتك فينا طول السنة شرف كبير لينا.\n\n${today() <= TOP_OFFER_END ? 'علشان كده عاملين لحضرتك حاجة مخصوصة:\n🎁 خصم يصل لـ 15% على كل مشترياتك لحد الجمعة 1/1\n🎟️ ومع أي طلب خلال المدة دي، اسم حضرتك يدخل سحب على فاوتشر مشتريات بـ 500 ج من الصيدلية\n\n' : ''}ابعتلنا طلبك، ونوصلك لحد باب بيتك 🛵\nكل سنة وحضرتك بخير ✨ وبصحة وسعاده`;
+const topImgUrl = new URL('../offer-top.png', import.meta.url).href;   // (28/12، طلبه) صورة العرض — wa.me مبيقبلش مرفقات، فبتتنسخ وتتلزق في الشات
+let topImg = null;
+const loadTopImg = () => topImg || (topImg = fetch(topImgUrl).then(r => { if (!r.ok) throw new Error('img'); return r.blob(); }).catch(e => { topImg = null; throw e; }));
+const topImgBtn = () => today() <= TOP_OFFER_END ? '<button class="ghost" data-img>🖼️ انسخ الصورة</button>' : '';
+async function copyImg() {
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': loadTopImg() })]); toast('الصورة اتنسخت ✓ الزقها في الشات'); }
+  catch (e) {   // متصفح مبيدعمش نسخ الصور: نعرضها ينسخها أو يحفظها بإيده
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;color:#fff';
+    ov.innerHTML = `<p>دوس على الصورة مطوّل (أو كليك يمين) وانسخها — دوس برا للقفل</p><img src="${topImgUrl}" alt="صورة العرض" style="max-width:100%;max-height:80vh">`;
+    ov.onclick = e => { if (e.target.tagName !== 'IMG') ov.remove(); };
+    document.body.appendChild(ov);
+  }
+}
 async function loadTop() {
   if (TOP) return;
   if (LOCAL) { TOP = LOCAL.top || { none: true }; return; }
@@ -1185,6 +1200,7 @@ function topView() {
   const html = `<p class="why"><b>⭐ أهم 70 عميل</b> — أعلى صافي مشتريات في آخر 12 شهر، بشرط يكون اشترى في آخر ${TOP.active} يوم (لحد ${D(TOP.ref)}). مرتبين من الأكبر. <b>${N(rows.length)}</b> عميل.</p>
     <div class="ctl"><input type="search" id="tq" placeholder="اسم العميل أو التليفون" value="${esc(TP.q)}"></div>
     <div id="clist">${rows.map(r => campCard({ ...r, v90: r.total }, 'top', [], topMsg(r.name))).join('') || '<div class="banner">مفيش عملاء بالبحث ده.</div>'}</div>`;
+  if (today() <= TOP_OFFER_END) loadTopImg().catch(() => {});
   campShell(html, b => {
     $('#tq', b).oninput = e => { TP.q = e.target.value; const p = e.target.selectionStart; topView(); const i = $('#tq', ROOT); i.focus(); i.setSelectionRange(p, p); };
   });
