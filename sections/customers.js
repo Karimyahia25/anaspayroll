@@ -1196,7 +1196,8 @@ function topView() {
     const info = H.cust[c] || ['', [], null, false];
     return { c, rank: i + 1, total, visits, last, name: nm(info[0]) || String(c), ph: info[1] || [], deliv: info[3], area: info[4] || '', street: info[5] || '',
       keep: [...(BYC[c] || [])].sort((a, b) => b[1].localeCompare(a[1])).slice(0, 4) };
-  }).filter(r => !(ROLE === 'emp' && owner(r.c)) && (!q || r.name.toLowerCase().includes(q) || r.ph.join(' ').includes(q)));
+  }).filter(r => !(/^\d+$/.test(r.name) && !r.ph.length)   // (28/12، طلبه) حساب رقمي من غير تليفون (13071) = مش عميل
+    && !(ROLE === 'emp' && owner(r.c)) && (!q || r.name.toLowerCase().includes(q) || r.ph.join(' ').includes(q)));
   const html = `<p class="why"><b>⭐ أهم 70 عميل</b> — أعلى صافي مشتريات في آخر 12 شهر، بشرط يكون اشترى في آخر ${TOP.active} يوم (لحد ${D(TOP.ref)}). مرتبين من الأكبر. <b>${N(rows.length)}</b> عميل.</p>
     <div class="ctl"><input type="search" id="tq" placeholder="اسم العميل أو التليفون" value="${esc(TP.q)}"></div>
     <div id="clist">${rows.map(r => campCard({ ...r, v90: r.total }, 'top', [], topMsg(r.name))).join('') || '<div class="banner">مفيش عملاء بالبحث ده.</div>'}</div>`;
