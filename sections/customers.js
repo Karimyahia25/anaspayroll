@@ -324,7 +324,10 @@ const addSite = m => /anasnehila\.com/.test(m) ? m : `${m}\n\n${SITE_LINE}`;
 /* (11/12، طلبه) رسايل بتشجّع على الاستفسار: سطر «عندك أي استفسار؟ صيدلي متخصص هيرد عليك فوراً» قبل المعلومة (لو الرسالة فيها «استفسار» أصلاً مبيتكررش) */
 const ASK_LINE = 'عندك أي استفسار؟ ابعتلنا وصيدلي متخصص هيرد عليك فوراً 💬';
 const addAsk = m => /استفسار/.test(m) ? m : `${m}\n${ASK_LINE}`;
-const msgOf = c => c.camp === 'ivz' || c.camp === 'top' ? String(c.msg || '') : socFix(c, addSite(withTip(c, addAsk(baseMsg(c)))));   // رسالة العرض بالنص المعتمد
+/* (28/12، طلبه) لينك كوميونيتي الواتساب (012) في آخر كل رسالة متابعة — كمان رسايل العروض (إيفرزين/الأعلى). مرة واحدة بس. */
+const COMM_LINE = '📢 ولو تحب توصلك عروضنا أول بأول، انضم لمجتمعنا على واتساب 👇\nhttps://chat.whatsapp.com/DJ3ycZRVnpiHuI4J1g0gp0';
+const addComm = m => /chat\.whatsapp\.com/.test(m) ? m : `${m}\n\n${COMM_LINE}`;
+const msgOf = c => addComm(c.camp === 'ivz' || c.camp === 'top' ? String(c.msg || '') : socFix(c, addSite(withTip(c, addAsk(baseMsg(c))))));   // رسالة العرض بالنص المعتمد
 function refreshMsg(id, el) {                              // بعد تغيير النصيحة: نحدّث نص الرسالة في الكارت ونفتحه
   const card = el.closest('.cc'), c = cardFor(id), d = card && card.querySelector('details.msg'); if (!d) return;
   d.querySelector('pre').textContent = msgOf(c); d.open = true;
@@ -881,7 +884,7 @@ function wireWait(b) {
    «بحث بصنف» ← الصنف اللي بتدوّر عليه · «بحث بعميل» ← مربع «الصنف» (اختياري). نوعين: ✅ الصنف متوفر · 🔔 متابعة. من غير جرعات ولا خصومات.
    نسخ الرسالة + أزرار النتيجة (بتتسجل في سجل التواصل بقايمة «بحث صنف/بحث عميل»). */
 const FU = { mode: 'ok' };
-const itemMsg = (name, item, mode) => addSite(addAsk(itemMsg0(name, item, mode)));
+const itemMsg = (name, item, mode) => addComm(addSite(addAsk(itemMsg0(name, item, mode))));
 function itemMsg0(name, item, mode) {
   const hi = `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة`, it = nm(item || '');
   if (!it) return `${hi}، بنطمن على حضرتك. ولو احتجت أي حاجة نوصلهالك لحد باب بيتك، وأي استفسار إحنا موجودين 💚`;
