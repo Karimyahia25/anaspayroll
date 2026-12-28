@@ -583,7 +583,7 @@ function liveHtml(act) {
       <div class="th"><b class="dn">${esc(nm(o.driverName))}</b>${b.batch ? `<span class="bg bat" title="طلعة مجمعة: أوردر ${b.idx} من ${b.size}">🔗 ${b.idx}/${b.size}</span>` : ''}</div>
       <div class="tt"><span class="bd dlvb">✅ سُلّم للعميل ${timeStr(dl)}</span></div>
       <div class="rd"><span data-ride="${t0(o)}">${rideTxt(now - t0(o))}</span><br><span data-wt="${dl}">${wtTxt(now - dl)}</span></div>
-      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}${o.district ? `<div class="tdst" title="${esc(o.district)}">🏠 ${esc(o.district)}</div>` : ''}
+      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}${o.district ? `<div class="tdst" title="${esc(o.district)}">🏠 ${esc(o.district)}</div>` : ''}${itmHtml(o)}
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
       <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${mp ? `<a class="mapl" href="${mp}" target="_blank" rel="noopener" title="مكان التسليم${o.deliveredLoc.acc ? ' (دقة ±' + o.deliveredLoc.acc + ' م)' : ''}">🗺 مكان التسليم</a>` : `<span class="nt" title="اتسلّم من غير موقع">📍✖</span>`}${placeChip(o)}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}</div>
       ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">💰 استلمت الفلوس — قفل</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
@@ -592,7 +592,7 @@ function liveHtml(act) {
       <div class="th"><b class="dn">${esc(nm(o.driverName))}</b>${b.batch ? `<span class="bg bat" title="طلعة مجمعة: أوردر ${b.idx} من ${b.size}">🔗 ${b.idx}/${b.size}</span>` : ''}</div>
       <div class="tt"><span class="bd ${late ? 'late' : out ? 'out' : warn ? 'warn' : ''}" data-bd>🕒 ${min} د</span><span data-lt class="${late ? 'bg red' : ''}">${late ? '⚠ متأخر' : ''}</span></div>
       <div class="rd" data-rd>خرج من ${ride} د</div>
-      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}${o.district ? `<div class="tdst" title="${esc(o.district)}">🏠 ${esc(o.district)}</div>` : ''}
+      <div class="tc" title="${esc(o.customerName || '')}">${o.customerName ? '👤 ' + esc(o.customerName) : '&nbsp;'}</div>${telHtml(o)}${o.district ? `<div class="tdst" title="${esc(o.district)}">🏠 ${esc(o.district)}</div>` : ''}${itmHtml(o)}
       <div class="tm2"><b>${M(tot)}</b>${o.changeGiven ? `<small>قيمة ${N(o.orderValue)} + فكة ${N(o.changeGiven)}</small>` : '<small>&nbsp;</small>'}</div>
       <div class="tb"><span class="bg ${out ? 'zout' : 'zin'}">${zBadge(o)}</span>${o.isVisa ? '<span class="pb v" title="فيزا">💳</span>' : ''}${o.isVodafoneCash ? '<span class="pb f" title="فودافون كاش">📱</span>' : ''}${o.notes ? `<span class="nt" title="${esc(o.notes)}">📝</span>` : ''}${o.posEndTime ? '<span class="nt" title="اتقفل في السيستم">✅</span>' : ''}${placeChip(o)}</div>
       ${canWrite() ? `<div class="tbtn"><button class="fin" data-fin="${o.id}">✔ تسليم</button><button type="button" class="pp" data-pp="${o.id}" title="العميل طلب يأجّل — الأوردر يتشال من المندوب ويروح «مؤجلة»">⏸ العميل أجّل</button><div class="ib"><button class="prn" data-rc="${o.id}" title="طباعة ريسيت">🖨</button><button class="edt" data-ed="${o.id}" title="تعديل">✏️</button><button class="del" data-rm="${o.id}" title="حذف">🗑</button></div></div>` : ''}</div>`;
@@ -646,8 +646,68 @@ const wtTxt = ms => `⏳ مستني الفلوس من ${Math.max(0, Math.floor(m
 const atMs = x => x && x.toMillis ? x.toMillis() : (+x || 0);
 // (18/12) مفتاح الاسم موحّد (أ/إ/آ=ا، ى=ي، ة=ه، مسافات) — «احمد على» و«أحمد علي» نفس المندوب (قبل كده اختلاف الكتابة = ⚪ وهو شغّال)
 const nk = s => nm(s).toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ');
+// (18/12) أصناف الفاتورة (من السيرفر) — قايمة بتتفتح وتتقفل · (28/12، طلبه) بتظهر كمان على كارت المندوب بعد التأكيد
+const itmHtml = o => o.items ? `<details class="itm" data-itm="${o.id}" ${(ST.itmOpen || {})[o.id] ? 'open' : ''} style="margin:4px 0 6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px"><summary style="cursor:pointer;font-weight:700;font-size:13px">🧾 أصناف الفاتورة (${o.items.split('\n').length})</summary><div style="font-size:13px;line-height:1.9;margin-top:4px;direction:ltr;text-align:left">${o.items.split('\n').map(l => `<div>${esc(l)}</div>`).join('')}</div></details>` : '';
 const lHm = ms => new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
 const lDur = mn => mn >= 60 ? Math.floor(mn / 60) + ' س ' + (mn % 60) + ' د' : mn + ' د';
+/* (28/12، طلبه) خريطة لايف جوه الشاشة: مكان كل المناديب بيتحرك لوحده مع كل موقع جديد (نفس اشتراك deliv_loc — مفيش قراية زيادة).
+   لينك جوجل ماب = صورة لحظة الضغط بس ومبيتحركش. المكتبة Leaflet + خريطة OpenStreetMap بتتحمّل أول مرة تتفتح بس. */
+let LMAP = null, LMK = new Map(), LMT = null, LFOC = '';
+function loadLeaflet() {
+  if (window.L && window.L.map) return Promise.resolve();
+  return new Promise((ok, no) => {
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(c);
+    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('map lib')); document.head.appendChild(sc);
+  });
+}
+function mapPts() {
+  return [...LOC.values()].filter(l => l && l.on && l.lat != null && l.lng != null).map(l => {
+    const at = atMs(l.at), age = Math.max(0, Date.now() - at), cls = age <= 210e3 ? 'live' : age <= 10 * MIN ? 'old' : 'lost';
+    return { k: nk(l.name || ''), name: nm(l.name || ''), lat: +l.lat, lng: +l.lng, at, age, cls };
+  });
+}
+function updMap(fit) {
+  if (!LMAP) return;
+  const pts = mapPts(), seen = new Set(), col = { live: '#16a34a', old: '#d97706', lost: '#dc2626' };
+  pts.forEach(p => {
+    seen.add(p.k);
+    const ago = p.age < 90e3 ? Math.round(p.age / 1000) + ' ث' : lDur(Math.round(p.age / MIN));
+    const html = `<div style="transform:translate(-50%,-100%);display:inline-flex;flex-direction:column;align-items:center"><div style="background:${col[p.cls]};color:#fff;border-radius:10px;padding:3px 8px;font:800 13px Tahoma;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)">🛵 ${esc(p.name)} <small style="font-weight:600">· ${ago}</small></div><div style="width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:9px solid ${col[p.cls]}"></div></div>`;
+    const icon = L.divIcon({ className: '', html, iconSize: [0, 0] });
+    let m = LMK.get(p.k);
+    if (!m) { m = L.marker([p.lat, p.lng], { icon }).addTo(LMAP); LMK.set(p.k, m); }
+    else { m.setLatLng([p.lat, p.lng]); m.setIcon(icon); }
+    m.bindPopup(`<b>${esc(p.name)}</b><br>آخر موقع: ${lHm(p.at)} (من ${ago})<br><a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">افتح في جوجل ماب</a>`);
+  });
+  LMK.forEach((m, k) => { if (!seen.has(k)) { m.remove(); LMK.delete(k); } });
+  const st = document.getElementById('lmapSt');
+  if (st) st.textContent = pts.length ? `${pts.length} مندوب على الخريطة · بتتحدّث لوحدها مع كل موقع جديد` : 'مفيش مندوب باعت موقعه دلوقتي';
+  if (fit) {
+    const f = LFOC && pts.find(p => p.k === nk(LFOC));
+    if (f) LMAP.setView([f.lat, f.lng], 16);
+    else if (pts.length) LMAP.fitBounds(L.latLngBounds(pts.map(p => [p.lat, p.lng])).pad(0.3), { maxZoom: 16 });
+    else LMAP.setView([31.287, 30.026], 14);
+  }
+}
+async function openMap(focus) {
+  LFOC = focus || '';
+  let box = document.getElementById('lmapBox');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'lmapBox';
+    box.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:10px';
+    box.innerHTML = `<div style="background:#fff;border-radius:16px;width:min(980px,100%);height:min(88vh,820px);display:flex;flex-direction:column;overflow:hidden" dir="rtl"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid #e2e8f0"><div><b style="font-size:16px">🗺 مكان المناديب — لايف</b><div id="lmapSt" style="font-size:12.5px;color:#64748b">بيحمّل الخريطة…</div></div><button type="button" id="lmapX" style="min-width:44px;min-height:44px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:18px;font-weight:800;cursor:pointer;padding:0">✕ <span style="font-size:13px">قفل</span></button></div><div id="lmapC" style="flex:1;min-height:0"></div><div style="font-size:12px;color:#64748b;padding:6px 12px;border-top:1px solid #e2e8f0">🟢 موقع من أقل من 3½ دقيقة · 🟡 لحد 10 دقايق · 🔴 أقدم — الموبايل بيبعت كل دقيقة أو كل ما يتحرك 75 متر</div></div>`;
+    document.body.appendChild(box);
+    const close = () => { clearInterval(LMT); LMT = null; if (LMAP) { LMAP.remove(); LMAP = null; } LMK = new Map(); box.remove(); };
+    box.querySelector('#lmapX').onclick = close; box.onclick = e => { if (e.target === box) close(); };
+  }
+  try { await loadLeaflet(); } catch (e) { const st = document.getElementById('lmapSt'); if (st) st.textContent = '⚠ الخريطة مش راضية تتحمّل — جرّب تاني أو افتح جوجل ماب'; return; }
+  if (!LMAP) {
+    LMAP = L.map('lmapC', { zoomControl: true });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(LMAP);
+    LMT = setInterval(() => updMap(false), 15000);   // تحديث «من كام ثانية» على العلامات
+  }
+  updMap(true);
+}
 function locRow(d) {
   if (!LIVE.enabled) return '<div class="loc off">⛔ التتبع المباشر متوقف من الإدارة</div>';
   const l = LOC.get(nk(d)), p = PNG.get(nk(d));
@@ -665,7 +725,7 @@ function locRow(d) {
   const last = Math.max(lAt, pAt);
   const txt = cls === 'live' ? `🟢 مباشر · آخر تحديث من ${sec} ث${bat}` : cls === 'old' ? `🟡 آخر موقع من ${mn} د${bat}`
     : `🔴 آخر إشارة وصلت من موبايله الساعة ${lHm(last)} (من ${lDur(Math.round((Date.now() - last) / MIN))}) — ومن ساعتها مبعتش حاجة: التطبيق اتقفل أو النت فاصل عنده`;
-  return `<div class="loc ${cls}"><span>${txt}</span><a href="https://www.google.com/maps?q=${l.lat},${l.lng}" target="_blank" rel="noopener">🗺 ${cls === 'lost' ? 'آخر مكان' : 'مكانه دلوقتي'}</a></div>`;
+  return `<div class="loc ${cls}"><span>${txt}</span><span style="display:flex;gap:10px"><button type="button" class="ghost sm" data-lmap="${esc(d)}" style="min-height:34px">🗺 ${cls === 'lost' ? 'آخر مكان' : 'خريطة لايف'}</button><a href="https://www.google.com/maps?q=${l.lat},${l.lng}" target="_blank" rel="noopener" style="font-weight:600;font-size:12px">جوجل ماب</a></span></div>`;
 }
 
 /* (7/11، طلبه) الجاري توصيلها متقسمة بكل مندوب + زرار إخفاء/إظهار لكل مندوب (بيتحفظ على الجهاز) */
@@ -691,7 +751,7 @@ function asgCard(o, now) {
   return `<div class="oc asg" data-id="${o.id}" data-start="${o.startTime}" data-bs="${o.startTime}" data-th="${LATE_SINGLE}" data-out="0" data-batch="0">
     <div class="asgh"><h4>${esc(nm(o.customerName) || 'عميل بدون اسم')}</h4><span class="bg bat">${o.source === 'pos' ? 'من السيستم #' + (o.posId || '') : 'يدوي'}</span></div>${telHtml(o)}
     ${isPost(o) ? `<div class="pstb">⏸ العميل أجّل · ${dateStr(o.postponed.at)} ${timeStr(o.postponed.at)}${o.postponed.drv ? ` · كان مع ${esc(nm(o.postponed.drv))}` : ''}${o.postponed.by ? ` · سجّله ${esc(o.postponed.by)}` : ''}${o.postponed.note ? `<br>📝 ${esc(o.postponed.note)}` : ''}</div>` : ''}
-    ${o.items ? `<details class="itm" data-itm="${o.id}" ${(ST.itmOpen || {})[o.id] ? 'open' : ''} style="margin:4px 0 6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px"><summary style="cursor:pointer;font-weight:700;font-size:13px">🧾 أصناف الفاتورة (${o.items.split('\n').length})</summary><div style="font-size:13px;line-height:1.9;margin-top:4px;direction:ltr;text-align:left">${o.items.split('\n').map(l => `<div>${esc(l)}</div>`).join('')}</div></details>` : ''}
+    ${itmHtml(o)}
     <div class="asgm">${o.district ? `<span>🏠 ${esc(o.district)}</span>` : ''}${o.employeeName ? `<span>👤 الموظف: ${esc(nm(o.employeeName))}</span>` : ''}${o.posEndTime ? `<span class="okc">✅ اتقفل في السيستم ${timeStr(o.posEndTime)}</span>` : ''}${placeChip(o)}</div>
     <div class="asgm asgt2">${dly}<span data-bd>🕒 منذ ${min} د</span><span>📅 ${dateStr(o.startTime)} · ${timeStr(o.startTime)}</span></div>
     <div class="asgval"><small>قيمة الطلب</small><b>${M(o.orderValue)}</b></div>
@@ -894,6 +954,7 @@ function bind() {
   ROOT.querySelectorAll('[data-asd]').forEach(sel => sel.onchange = () => { (ASG[sel.dataset.asd] = ASG[sel.dataset.asd] || {}).drv = sel.value; });
   ROOT.querySelectorAll('[data-asn]').forEach(inp => inp.oninput = () => { (ASG[inp.dataset.asn] = ASG[inp.dataset.asn] || {}).notes = inp.value; });
   ROOT.querySelectorAll('[data-cdrv]').forEach(d => d.ontoggle = () => { ST.cdOpen = ST.cdOpen || {}; ST.cdOpen[d.dataset.cdrv] = d.open; });
+  ROOT.querySelectorAll('[data-lmap]').forEach(b => b.onclick = e => { e.stopPropagation(); openMap(b.dataset.lmap); });   // (28/12) خريطة لايف
   ROOT.querySelectorAll('[data-itm]').forEach(d => d.ontoggle = () => { ST.itmOpen = ST.itmOpen || {}; ST.itmOpen[d.dataset.itm] = d.open; });
   ROOT.querySelectorAll('[data-asl]').forEach(inp => inp.oninput = () => { (ASG[inp.dataset.asl] = ASG[inp.dataset.asl] || {}).loc = inp.value; });
   ROOT.querySelectorAll('[data-az]').forEach(b => b.onclick = () => {
@@ -1130,7 +1191,7 @@ function attachLive() {
     DRIVERS = s.docs.map(d => ({ id: d.id, ...d.data() }));
     safeRender();
   }, e => toast('قايمة المناديب: ' + (e.code || e.message))));
-  UNSUB.push(onSnapshot(collection(DB, 'deliv_loc'), s => { LOC = new Map(s.docs.map(d => [nk(d.data().name || d.id), d.data()])); safeRender(); }, () => { LOC = new Map(); }));
+  UNSUB.push(onSnapshot(collection(DB, 'deliv_loc'), s => { LOC = new Map(s.docs.map(d => [nk(d.data().name || d.id), d.data()])); safeRender(); updMap(false); }, () => { LOC = new Map(); }));
   UNSUB.push(onSnapshot(collection(DB, 'deliv_ping'), s => { PNG = new Map(s.docs.map(d => [nk(d.data().name || d.id), d.data()])); safeRender(); }, () => { PNG = new Map(); }));   // (18/12) إشارات من غير موقع — قبل نشر القواعد بيفشل في صمت
   UNSUB.push(onSnapshot(doc(DB, 'deliv_cfg', 'live'), s => { LIVE = { enabled: !s.exists() || s.data().enabled !== false }; safeRender(); }, () => { }));
   UNSUB.push(onSnapshot(doc(DB, 'deliv_cfg', 'track'), s => { TRK = { enabled: !s.exists() || s.data().enabled !== false }; safeRender(); }, () => { }));
