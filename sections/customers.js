@@ -28,13 +28,16 @@ function stk(label) {
 }
 const addDays = (s, n) => { const t = new Date(s + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
-const LISTS = [['قرّب', '⏰ ميعاده قرّب', 'ابعتله قبل ما يخلص — ومعاه التوصيل في 30 دقيقة'],
+const LISTS = [['قرّب', '⏰ ميعاده قرّب', 'ابعتله قبل ما يخلص'],
                ['اتأخر', '⚠️ اتأخر', 'عدّى ميعاده ومجاش — يمكن جاب من برا أو نسي'],
                ['بعد', '💔 بعد عننا', 'مجاش خالص من أكتر من شهرين — رسالة الاسترجاع']];
 const GRP = { lapsed: ['كان بيشتري وبطّل', '#8E5A2B'], med: ['دوا', '#0B8577'], diaper: ['حفاضات', '#2A6FB0'], milk: ['لبن أطفال', '#6B5BA8'], adult: ['كبار السن', '#7F8C8D'], cosmo: ['تجميل', '#C2417A'], soc: ['سوشيال', '#C2417A'], vit: ['فيتامينات', '#E08A00'], price: ['سعر اتغير', '#B03A2E'] };
 const RES = [['تم', '✅ اتكلمنا', 'ok'], ['بعتنا واتس', '💬 بعتنا واتس', 'wa'], ['مردش', '📵 مردش', 'nr'], ['مش مهتم', '🙅 مش مهتم', 'no']];   // (17/11، طلبه) «رقم غلط» اتشال، و«بعتنا واتس» اتضاف
 const WINDOW = 14;            // اشترى خلال 14 يوم من التواصل = نجاح
 const RETRY_NR = 2;           // مردش: يرجع يظهر بعد يومين
+const NOINT_DAYS = 90;        // (29/12) «مش مهتم»: يختفي من القوايم والحملات 90 يوم
+const TOP_LIST = 'أهم العملاء';
+let NOINT_OLD = [];           // تسجيلات «مش مهتم» كلها (السجل العادي آخر 35 يوم بس)
 
 let ROOT, ROLE, DB = null, LOCAL = null, META = {}, CARDS = [], VIS = {}, LOG = [];
 let STK = {};   // (16/12، طلبه) {اسم الصنف: 1 موجود / 0 صفر} من السيرفر (crm/stock) — مع كل تحديث للقوايم
@@ -125,6 +128,9 @@ async function load() {
     ? (await getDocs(query(collection(DB, 'crm_log'), where('by', '==', MY.uid)))).docs.map(d => ({ _id: d.id, ...d.data() }))
     /* (9/11) آخر LOG_DAYS بس — الحسابات كلها محتاجة 30 يوم بالكتير، والقراية الكاملة كانت بتكبر كل يوم (حد Firebase المجاني) */
     : await loadAllLog();
+  await applyDeleted();
+  await loadNoInt();
+  LOADED = Date.now();
   CLAIM = {}; (await getDocs(query(collection(DB, 'crm_claim'), where('at', '>=', addDays(today(), -CLAIM_DAYS))))).docs.forEach(d => { CLAIM[d.id] = d.data(); });
   await loadPrices();
   await loadNotes();
@@ -187,13 +193,44 @@ async function loadAllLog() {
   LOG_ALL = true; LOG = enWho(rows); logCacheSave();
   return rows;
 }
+/* (29/12) المسح كان بيفضل ظاهر على الأجهزة التانية لحد أسبوع (القراية التدريجية بتجيب الجديد بس) — بنسجّل رقم الممسوح في crm/dellog وكل جهاز بيشيله */
+async function applyDeleted() {
+  try {
+    const d = await getDoc(doc(DB, 'crm', 'dellog')); if (!d.exists()) return;
+    const gone = new Set(JSON.parse(d.data().d).map(x => x[0]));
+    LOG = LOG.filter(x => !gone.has(x._id)); logCacheSave();
+  } catch (e) { /* مش أساسي */ }
+}
+async function loadNoInt() {
+  try {
+    const w = [where('result', '==', 'مش مهتم')];
+    if (ROLE === 'emp' && !MY.dev) w.push(where('by', '==', MY.uid));
+    NOINT_OLD = (await getDocs(query(collection(DB, 'crm_log'), ...w))).docs.map(d => ({ _id: d.id, ...d.data() }));
+  } catch (e) { NOINT_OLD = []; }
+}
+// «مش مهتم» خلال 90 يوم ومفيش بعدها «اتكلمنا» ← بيرجّع تاريخ رجوعه، وإلا ''
+function noInt(id) {
+  const L = logsOf(+id), seen = new Set(L.map(x => x._id));
+  const all = L.concat(NOINT_OLD.filter(x => x.cust === +id && !seen.has(x._id)));
+  const n = all.filter(x => x.result === 'مش مهتم' && x.day > addDays(today(), -NOINT_DAYS)).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+  return n && !all.some(x => x.result === 'تم' && String(x.at) > String(n.at)) ? addDays(n.day, NOINT_DAYS) : '';
+}
+// أهم 70: اتبعتله العرض ده فعلاً (مش أي تواصل). «مردش» بيرجع بعد يومين
+const topSent = id => logsOf(+id).some(x => x.list === TOP_LIST && (x.result !== 'مردش' || x.day > addDays(today(), -RETRY_NR)));
 async function saveLog(rec) {
   if (LOCAL) { rec._id = 'L' + Date.now(); LOG.push(rec); return; }
   const r = await addDoc(collection(DB, 'crm_log'), rec); rec._id = r.id; LOG.push(rec); logCacheSave();
 }
 async function delLog(id) {
   if (!LOCAL) await deleteDoc(doc(DB, 'crm_log', id));
-  LOG = LOG.filter(x => x._id !== id); logCacheSave();
+  LOG = LOG.filter(x => x._id !== id); NOINT_OLD = NOINT_OLD.filter(x => x._id !== id); logCacheSave();
+  if (LOCAL) return;
+  try {
+    const d = await getDoc(doc(DB, 'crm', 'dellog')), cut = addDays(today(), -LOG_DAYS - 7);
+    const list = (d.exists() ? JSON.parse(d.data().d) : []).filter(x => x[1] >= cut);
+    list.push([id, today()]);
+    await setDoc(doc(DB, 'crm', 'dellog'), { d: JSON.stringify(list) });
+  } catch (e) { /* المسح نفسه تم */ }
 }
 
 // علامة d/D في اسم العميل = ليه خصم عندنا (مش متسجل في السيستم، في الاسم بس): "علاء d" · "D MANAR" · "*Dايمان"
@@ -209,6 +246,7 @@ function boughtAfter(rec) {
 const TIPSENT = {};      // (18/11) آخر نصيحة اتنسخت لكل عميل في الجلسة دي — بتتسجل مع نتيجة التواصل علشان نقيس أثرها
 const remindDue = c => { const L = logsOf(c.id)[0]; return !!(L && L.remind && L.remind <= today()); };
 function contactedRecently(c) {
+  if (noInt(c.id)) return true;
   const L = logsOf(c.id)[0]; if (!L) return false;
   if (L.remind) return L.remind > today();
   if (L.result === 'مردش') return L.day > addDays(today(), -RETRY_NR);
@@ -367,11 +405,12 @@ function card(c) {
       <span class="s">كل ${ev} يوم (${esc(src)})${src === 'عادته' && dose ? ` · الجرعة ${dose}` : ''} · <b>يخلص حوالي ${D(due)}</b></span></li>`).join('');
   const last = L ? `<div class="last ${won ? 'win' : ''}">${won ? `✅ اشترى بعد التواصل: ${M(won.amt)} يوم ${D(won.day)} — ` : ''}
       آخر تواصل: ${esc(L.result)} يوم ${D(L.day)}${L.byName ? ' (' + esc(L.byName) + ')' : ''}${L.note ? ' — ' + esc(L.note) : ''}</div>` : '';
-  return `<div class="cc ${contactedRecently(c) ? 'done' : ''}" style="--g:${g[1]}" data-id="${c.id}">
+  const no = noInt(c.id);
+  return `<div class="cc ${(c.camp === 'top' ? no || topSent(c.id) : contactedRecently(c)) ? 'done' : ''}" style="--g:${g[1]}" data-id="${c.id}">
     <div class="top"><div><h4 class="prof" data-prof="${c.id}" title="ملف العميل">${esc(nm(c.name))} <span class="meta">ⓘ</span></h4>
       <div class="meta">${c.grp.map(x => `<span class="bd" style="background:${(GRP[x] || GRP.med)[1]}">${(GRP[x] || GRP.med)[0]}</span>`).join('')}
         ${c.deliv ? '<span class="bd dl">عميل توصيل</span>' : ''}${hasDisc(c.name) ? '<span class="bd" style="background:#C2417A">عميل خصم</span>' : ''}${c.leak ? '<span class="bd lk">غالباً بيجيب جزء من برا</span>' : ''}
-        <div class="when">${when}</div>${remindDue(c) ? `<div class="when" style="color:#B0761F">⏰ فكّرني النهارده${(logsOf(c.id)[0] || {}).note ? ' — ' + esc(logsOf(c.id)[0].note) : ''}</div>` : ''}${c.status !== 'بعد' && seen ? `<div>${seen}</div>` : ''}${c.area && c.area !== 'مش متسجل' ? `<div>📍 ${esc(c.area)}</div>` : ''}</div></div>
+        <div class="when">${when}</div>${no ? `<div class="when" style="color:#B91C1C">🙅 مش مهتم — متبعتلوش لحد ${D(no)}</div>` : ''}${remindDue(c) ? `<div class="when" style="color:#B0761F">⏰ فكّرني النهارده${(logsOf(c.id)[0] || {}).note ? ' — ' + esc(logsOf(c.id)[0].note) : ''}</div>` : ''}${c.status !== 'بعد' && seen ? `<div>${seen}</div>` : ''}${c.area && c.area !== 'مش متسجل' ? `<div>📍 ${esc(c.area)}</div>` : ''}</div></div>
       ${c.camp ? (c.v90 ? `<div class="val">${M(c.v90)}<div class="meta" style="text-align:left">${c.camp === 'top' ? 'في السنة' : 'آخر 90 يوم'}</div></div>` : '')
         : `<div class="val">${M(c.monthly)}<div class="meta" style="text-align:left">${c.grp[0] === 'lapsed' ? 'كان بيدفع في الشهر' : 'في الشهر'}</div></div>`}</div>
     <ul class="its">${its}</ul>
@@ -713,7 +752,7 @@ async function loadPrices() {
 const priceMax = r => r.items.reduce((m, x) => x.date > m ? x.date : m, '');
 // اللي اتبلّغ بعد تاريخ آخر تنبيه بيختفي (نتيجة التواصل بتتسجل بقايمة «سعر اتغير»)
 const priceDone = r => { const L = logsOf(r.c)[0]; return !!(L && L.list === 'سعر اتغير' && L.day >= priceMax(r)); };
-const priceRows = () => (PR.rows || []).filter(r => !priceDone(r) && !(ROLE === 'emp' && owner(r.c)));
+const priceRows = () => (PR.rows || []).filter(r => !priceDone(r) && !noInt(r.c) && !(ROLE === 'emp' && owner(r.c)));
 function priceView() {
   if (!PR.rows) { $('#cbody', ROOT).innerHTML = '<div class="banner">مفيش أصناف أسعارها اتغيرت دلوقتي. لما د. يحيى يبعت أصناف جديدة وتتحدّث القوايم هتظهر هنا.</div>'; return; }
   const rows = priceRows(), q = (PRQ.q || '').trim().toLowerCase();
@@ -993,7 +1032,7 @@ function babyRows() {
     if (BB.kind === 'd' && !hasD || BB.kind === 'm' && !hasM || BB.kind === 'dm' && !(hasD && hasM)) continue;
     const info = H.cust[c] || ['', [], null, false], name = nm(info[0]);
     if (!name || SOC_RX.test(info[0] || '')) continue;            // السوشيال في تبويبهم بس
-    if (ROLE === 'emp' && owner(c)) continue;                      // عليه اسم موظف (بتاعه في «عملائي»)
+    if (noInt(c) || (ROLE === 'emp' && owner(c))) continue;          // مش مهتم / عليه اسم موظف (بتاعه في «عملائي»)
     const q = BB.q.trim().toLowerCase();
     if (q && !name.toLowerCase().includes(q) && !(info[1] || []).join(' ').includes(q)) continue;
     keep.sort((a, b) => b[1].localeCompare(a[1]));
@@ -1056,7 +1095,7 @@ function socRows() {
   histIndex(); const rows = [];
   for (const [c, info] of Object.entries(H.cust)) {
     if (!SOC_RX.test(info[0] || '')) continue;
-    if (ROLE === 'emp' && owner(c)) continue;                      // عليه اسم موظف (بتاعه في «عملائي»)
+    if (noInt(c) || (ROLE === 'emp' && owner(c))) continue;          // مش مهتم / عليه اسم موظف (بتاعه في «عملائي»)
     const last = info[2]; if (!last || last < SO.from) continue;
     const q = SO.q.trim().toLowerCase(), name = nm(info[0]);
     if (q && !name.toLowerCase().includes(q) && !(info[1] || []).join(' ').includes(q)) continue;
@@ -1098,7 +1137,7 @@ function vitRows() {
     if (VT.kind === 'l' && !hasL || VT.kind === 'o' && keep.every(x => LIM_RX.test(x[0]))) continue;
     const info = H.cust[c] || ['', [], null, false], name = nm(info[0]);
     if (!name || SOC_RX.test(info[0] || '')) continue;
-    if (ROLE === 'emp' && owner(c)) continue;
+    if (noInt(c) || (ROLE === 'emp' && owner(c))) continue;
     const q = VT.q.trim().toLowerCase();
     if (q && !name.toLowerCase().includes(q) && !(info[1] || []).join(' ').includes(q)) continue;
     keep.sort((a, b) => b[1].localeCompare(a[1]));
@@ -1137,7 +1176,7 @@ function ivzRows() {
   for (const [c, arr] of Object.entries(BYC)) {
     const keep = arr.filter(x => IVZ_RX.test(x[0])); if (!keep.length) continue;
     const info = H.cust[c] || ['', [], null, false], name = nm(info[0]);
-    if (!name || (ROLE === 'emp' && owner(c))) continue;
+    if (!name || noInt(c) || (ROLE === 'emp' && owner(c))) continue;
     if (IV.kind === 'new' && sent.has(+c)) continue;
     const q = IV.q.trim().toLowerCase();
     if (q && !name.toLowerCase().includes(q) && !(info[1] || []).join(' ').includes(q)) continue;
@@ -1163,7 +1202,7 @@ function ivzView() {
 }
 
 /* ---------- ⭐ أهم 70 عميل (28/12، طلبه): السيرفر بيرتّبهم بصافي مشتريات آخر سنة واللي اشتروا خلال 40 يوم (crm/top) ---------- */
-let TOP = null, TP = { q: '', shown: 70 };
+let TOP = null, TP = { q: '', shown: 70, kind: 'new' };
 const TOP_OFFER_END = '2027-01-01';   // (28/12) الرسالة معتمدة منه بالنص؛ بعد الجمعة 1/1 سطور العرض بتختفي لوحدها
 const topMsg = name => `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة\n\nحضرتك مش مجرد عميل، إنت صاحب مكان 🤍\nوثقتك فينا طول السنة شرف كبير لينا.\n\n${today() <= TOP_OFFER_END ? 'علشان كده عاملين لحضرتك حاجة مخصوصة:\n🎁 خصم يصل لـ 15% على كل مشترياتك لحد الجمعة 1/1\n🎟️ ومع أي طلب خلال المدة دي، اسم حضرتك يدخل سحب على فاوتشر مشتريات بـ 500 ج من الصيدلية\n\n' : ''}ابعتلنا طلبك، ونوصلك لحد باب بيتك 🛵\nكل سنة وحضرتك بخير ✨ وبصحة وسعاده`;
 const topImgUrl = new URL('../offer-top.png', import.meta.url).href;   // (28/12، طلبه) صورة العرض — wa.me مبيقبلش مرفقات، فبتتنسخ وتتلزق في الشات
@@ -1201,12 +1240,14 @@ function topView() {
     return { c, rank: i + 1, total, visits, last, name: nm(info[0]) || String(c), ph: info[1] || [], deliv: info[3], area: info[4] || '', street: info[5] || '',
       keep: [...(BYC[c] || [])].sort((a, b) => b[1].localeCompare(a[1])).slice(0, 4) };
   }).filter(r => !(/^\d+$/.test(r.name) && !r.ph.length)   // (28/12، طلبه) حساب رقمي من غير تليفون (13071) = مش عميل
-    && !(ROLE === 'emp' && owner(r.c)) && (!q || r.name.toLowerCase().includes(q) || r.ph.join(' ').includes(q)));
+    && !noInt(r.c) && !(TP.kind === 'new' && topSent(r.c)) && !(ROLE === 'emp' && owner(r.c)) && (!q || r.name.toLowerCase().includes(q) || r.ph.join(' ').includes(q)));
   const html = `<p class="why"><b>⭐ أهم 70 عميل</b> — أعلى صافي مشتريات في آخر 12 شهر، بشرط يكون اشترى في آخر ${TOP.active} يوم (لحد ${D(TOP.ref)}). مرتبين من الأكبر. <b>${N(rows.length)}</b> عميل.</p>
     <div class="ctl"><input type="search" id="tq" placeholder="اسم العميل أو التليفون" value="${esc(TP.q)}"></div>
+    <div class="ctl chips">${[['new', 'لسه متبعتلوش'], ['', 'الكل']].map(([k, t]) => `<button class="chip ${TP.kind === k ? 'on' : ''}" data-kind="${k}">${t}</button>`).join('')}</div>
     <div id="clist">${rows.map(r => campCard({ ...r, v90: r.total }, 'top', [], topMsg(r.name))).join('') || '<div class="banner">مفيش عملاء بالبحث ده.</div>'}</div>`;
   if (today() <= TOP_OFFER_END) loadTopImg().catch(() => {});
   campShell(html, b => {
+    b.querySelectorAll('[data-kind]').forEach(x => x.onclick = () => { TP.kind = x.dataset.kind; topView(); });
     $('#tq', b).oninput = e => { TP.q = e.target.value; const p = e.target.selectionStart; topView(); const i = $('#tq', ROOT); i.focus(); i.setSelectionRange(p, p); };
   });
 }
@@ -1226,7 +1267,7 @@ function updBadge() {
 const REFR = { busy: false };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function reloadAll() {
-  H = null; BYC = null; IK = null; WON.rows = null; PR.rows = null; Object.keys(CUSTOM).forEach(k => delete CUSTOM[k]);
+  H = null; BYC = null; IK = null; TOP = null; WON.rows = null; PR.rows = null; Object.keys(CUSTOM).forEach(k => delete CUSTOM[k]);
   await load(); ST.shown = 40; render();
 }
 async function requestRefresh() {
@@ -1258,6 +1299,29 @@ async function requestRefresh() {
     }
     say('⌛ السيرفر اتأخر — القوايم هتتحدّث أول ما يخلص، اعمل تحديث للصفحة بعد شوية');
   } finally { REFR.busy = false; const b = $('#crefresh', ROOT); if (b) b.disabled = false; }
+}
+/* (29/12) الصفحة المفتوحة مكانتش بتجيب شغل الأجهزة التانية ولا تحديث السيرفر — كل 10 دقايق (أو لما ترجعلها) */
+let LOADED = 0, AUTO = null;
+const idle = () => ROOT && ROOT.isConnected && ROOT.offsetParent && !document.hidden && !REFR.busy
+  && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') && !document.querySelector('#askOk');
+async function autoRefresh() {
+  if (LOCAL || !idle() || Date.now() - LOADED < 10 * 60e3) return;
+  LOADED = Date.now();
+  try {
+    const m = await getDoc(doc(DB, 'crm', 'meta'));
+    if (m.exists() && JSON.parse(m.data().d).at !== META.at) { H = null; BYC = null; IK = null; TOP = null; WON.rows = null; PR.rows = null; Object.keys(CUSTOM).forEach(k => delete CUSTOM[k]); await load(); }
+    else {
+      if (LOG_ALL) await loadAllLog();
+      await applyDeleted(); await loadNoInt();
+      const cl = {}; (await getDocs(query(collection(DB, 'crm_claim'), where('at', '>=', addDays(today(), -CLAIM_DAYS))))).docs.forEach(d => { cl[d.id] = d.data(); }); CLAIM = cl;
+    }
+    if (idle()) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  } catch (e) { /* المحاولة الجاية */ }
+}
+function startAuto() {
+  if (AUTO) return;
+  AUTO = setInterval(autoRefresh, 60e3);
+  document.addEventListener('visibilitychange', autoRefresh);
 }
 const wireRefresh = () => { const b = $('#crefresh', ROOT); if (b) b.onclick = requestRefresh; };
 /* ---------- 🔍 بحث بعميل (7/12، طلبه): اسم أو تليفون في كل العملاء المسجلين — مش بس القايمة المفتوحة ----------
@@ -1337,7 +1401,7 @@ export async function mountCustomers(root, role) {
     root.innerHTML = `<div class="banner bad">مقدرتش أقرا قوايم العملاء: ${esc(e.code || e.message)}${e.code === 'permission-denied' ? ' — حط قواعد Firebase الجديدة الأول' : ''}</div>`; return;
   }
   if (!ok) { root.innerHTML = '<div class="banner">لسه مفيش قوايم — هتظهر بعد أول تشغيل للسيرفر (6 الصبح) بعد التحديث.</div>'; return; }
-  shell(); wireRefresh(); render();
+  shell(); wireRefresh(); render(); startAuto();
 }
 /* ---------- الموظف: نفس القوايم من حسابه + «عملائي» ---------- */
 export async function mountEmployee(root, uid, name, dev = false) {
@@ -1348,10 +1412,10 @@ export async function mountEmployee(root, uid, name, dev = false) {
     root.innerHTML = `<div class="banner bad">مقدرتش أحمّل العملاء: ${esc(e.code || e.message)}</div>`; return;
   }
   if (!ok) { root.innerHTML = '<div class="banner">لسه مفيش قوايم.</div>'; return; }
-  ST.tab = 'today'; shell(); wireRefresh(); render();
+  ST.tab = 'today'; shell(); wireRefresh(); render(); startAuto();
 }
 
 // للتجربة المحلية من غير Firestore
 export function mountLocal(root, data, role = 'admin', me = { uid: 'local', name: 'موظف تجربة' }) {
-  ROOT = root; ROLE = role; LOCAL = data; MY = me; CLAIM = data.claim || {}; css(); root.id = 'crmRoot'; load(); if (role === 'emp') ST.tab = 'today'; shell(); wireRefresh(); render();
+  ROOT = root; ROLE = role; LOCAL = data; MY = me; CLAIM = data.claim || {}; css(); root.id = 'crmRoot'; load(); if (role === 'emp') ST.tab = 'today'; shell(); wireRefresh(); render(); startAuto();
 }
