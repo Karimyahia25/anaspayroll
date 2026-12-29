@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0b8577">
+<meta name="theme-color" content="#bdeee8">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ردود واتساب">
@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/wa-apple-180.png">
 <title>ردود واتساب — صيدلية د. أنس نحيلة</title>
 <style>
-:root{--green:#0B8577;--navy:#12324A;--card:#fff;--muted:#5b6b73;--paper:#f5f6f1;--green-soft:#e6f4f1;--red:#C0392B}
+:root{--green:#0b7f76;--leaf:#14b8a6;--navy:#0b6e68;--navy2:#0b6e68;--card:#fff;--muted:#56657a;--paper:#f3fbfa;--green-soft:#e2f6f4;--red:#C0392B}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:"IBM Plex Sans Arabic",Tahoma,Arial,sans-serif;background:var(--paper);color:#14232b;min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .wrap{max-width:640px;margin:0 auto;padding:14px 14px 60px}
@@ -37,11 +37,30 @@ button{font-family:inherit}
 .al p{margin:6px 0;overflow-wrap:anywhere}.al .acts{display:flex;gap:8px}
 .al a,.al button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:0;border-radius:12px;padding:0 18px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
 .al a{background:var(--green);color:#fff}.al button{background:#e2e8f0;color:#0f172a}
-#alarm{position:fixed;inset:0;z-index:999;background:rgba(192,57,43,.96);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
+#alarm{position:fixed;inset:0;z-index:999;background:rgba(204,244,239,.97);color:#0b4f4a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
 #alarm b{font-size:30px}#alarm .ic{font-size:76px;animation:ring .8s infinite}
-#alarm button{min-height:64px;min-width:240px;border:0;border-radius:18px;background:#fff;color:var(--red);font-size:22px;font-weight:800;cursor:pointer}
-@keyframes ring{0%,100%{transform:rotate(-14deg)}50%{transform:rotate(14deg)}}
+#alarm button{min-height:64px;min-width:240px;border:0;border-radius:18px;background:var(--green);color:#fff;font-size:22px;font-weight:800;cursor:pointer}
+@keyframes ring{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
 @media (prefers-reduced-motion:reduce){#alarm .ic{animation:none}}
+/* ---------- (29/12) هوية الصيدلية: كحلي وورقة اللوجو ---------- */
+.top{background:linear-gradient(135deg,#d9f7f3,#aee8e0);color:#0b4f4a;border-radius:20px;padding:12px 14px;box-shadow:0 8px 22px rgba(11,127,118,.16);border-bottom:4px solid var(--leaf)}
+.top small{color:#2f6b66}.top h1{font-weight:800}
+.brand{display:flex;align-items:center;gap:12px}
+.top img{width:52px;height:52px;background:#fff;border-radius:16px;padding:5px}
+.top .ghost{background:#fff;color:#0b4f4a}
+.go{background:var(--navy)}
+#app #waRoot>.card{background:transparent;box-shadow:none;padding:0}
+#app #waRoot .card>.wtop h2,#app #waRoot .card>p.sub{display:none}
+#app #waRoot .wtabs button{background:#fff;color:var(--navy);box-shadow:0 1px 4px rgba(11,127,118,.14)}
+#app #waRoot .wtabs button.on,#app #waRoot .wchips button.on{background:var(--navy);color:#fff}
+#app #waRoot .wrow{border-radius:18px;padding:14px;box-shadow:0 2px 10px rgba(11,127,118,.10)}
+#app #waRoot .wrow.sel{outline:0;border-inline-start:5px solid var(--leaf)}
+#app #waRoot .wname{color:var(--navy);font-size:16px}
+#app #waRoot .wbtn{min-height:44px;border-radius:12px;border-color:#c7e8e4;color:var(--navy)}
+#app #waRoot .wbtn[data-reply]{background:var(--green)!important;color:#fff!important}
+#app #waRoot .pill{box-shadow:0 1px 4px rgba(11,127,118,.14)}
+#app #waRoot textarea.wq{border-color:#c7e8e4}
+.al{border-inline-start-color:var(--navy)}
 </style>
 </head>
 <body>
@@ -49,7 +68,7 @@ button{font-family:inherit}
   <div id="boot" class="boot">⏳ جاري التحميل…</div>
 
   <div id="login" class="hide">
-    <div class="top"><div><h1>💬 ردود واتساب</h1><small>صيدلية د. أنس نحيلة</small></div><img src="icons/wa-192.png" alt=""></div>
+    <div class="top"><div class="brand"><img src="icons/mark.svg" alt=""><div><h1>ردود واتساب</h1><small>صيدلية د. أنس نحيلة</small></div></div></div>
     <div class="card">
       <label class="l" for="u">اسم الدخول</label><input class="f" id="u" dir="ltr" autocapitalize="none" autocomplete="username" spellcheck="false">
       <label class="l" for="p">الرقم السري</label><input class="f" id="p" type="password" dir="ltr" autocomplete="current-password">
@@ -61,7 +80,7 @@ button{font-family:inherit}
   <div id="alarm" class="hide" role="alertdialog"><div class="ic">🔔</div><b>عميل محتاج رد!</b><span>التنبيه هيفضل يرن لحد ما تدوس</span><button id="alOk">شوف مين</button></div>
 
   <div id="app" class="hide">
-    <div class="top"><div><h1>💬 ردود واتساب</h1><small>صيدلية د. أنس نحيلة</small></div><button class="ghost" id="out">خروج</button></div>
+    <div class="top"><div class="brand"><img src="icons/mark.svg" alt=""><div><h1>ردود واتساب</h1><small>صيدلية د. أنس نحيلة</small></div></div><button class="ghost" id="out">خروج</button></div>
     <div id="push"></div>
     <div style="margin-bottom:10px"><button class="ghost" id="alTest">🚨 جرّب صوت التنبيه</button></div>
     <div id="alerts"></div>
@@ -146,11 +165,12 @@ let AC = null, ALARM = null, LAST = 0, POLL = null;
 const unlock = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch { } };
 addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);   // المتصفح مبيسمحش بالصوت قبل أول دوسة
 function siren() {
-  if (navigator.vibrate) navigator.vibrate([500, 150, 500, 150, 500]);
+  if (navigator.vibrate) navigator.vibrate([200, 120, 200]);
   if (!AC) return;
-  for (let i = 0; i < 6; i++) { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + i * .28; o.type = 'square'; o.frequency.value = i % 2 ? 1320 : 880; g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + .25); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + .26); }
+  // (29/12) نغمة ناعمة: 3 نوتات sine بدخول وخروج هادي (بدل الصفارة المربعة)
+  [[659, 0], [831, .18], [988, .36]].forEach(([f, d]) => { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + d; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.35, t + .04); g.gain.exponentialRampToValueAtTime(.0001, t + .9); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + .95); });
 }
-function alarmOn() { if (ALARM) return; $('alarm').classList.remove('hide'); siren(); ALARM = setInterval(siren, 4000); document.title = '🔴 عميل محتاج رد!'; }
+function alarmOn() { if (ALARM) return; $('alarm').classList.remove('hide'); siren(); ALARM = setInterval(siren, 5000); document.title = '🔴 عميل محتاج رد!'; }
 function alarmOff() { clearInterval(ALARM); ALARM = null; if (navigator.vibrate) navigator.vibrate(0); $('alarm').classList.add('hide'); document.title = 'ردود واتساب — صيدلية د. أنس نحيلة'; }
 $('alOk').onclick = async () => {
   alarmOff();
@@ -215,7 +235,7 @@ onAuthStateChanged(auth, async user => {
   }
   show('app');
   try {
-    const m = await import('../sections/whatsapp.js?v=29');
+    const m = await import('../sections/whatsapp.js?v=30');
     await m.mountWhatsApp($('waRoot'), STAFF ? { startTab: 'inbox', mode: 'staff', keyLs: 'wa_staff_key', appName: 'wa' } : { startTab: 'inbox', appName: 'wa' });
   } catch (e) { $('waRoot').innerHTML = `<div class="banner bad">مقدرتش أحمّل الشاشة: ${esc(e.code || e.message)}</div>`; }
   pushUi().catch(() => { });
