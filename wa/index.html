@@ -190,7 +190,7 @@ async function loadAlerts() {
   try {
     const r = await fetch(WORKER + '/alerts', { headers: { 'x-key': ls.get(KEY_LS) } }); if (!r.ok) return 0;
     const open = (await r.json()).alerts.filter(a => !a.done && Date.now() - a.at < 12 * 3600e3);
-    $('alerts').innerHTML = open.map(a => `<div class="al"><b>${a.type === 'msgr' ? '💬 ماسنجر' : '🗨️ كومنت'} — ${esc(a.who)}</b>
+    $('alerts').innerHTML = open.map(a => `<div class="al"><b>${a.type === 'msgr' ? '💬 ماسنجر' : a.type === 'wa012' ? '🟢 واتساب 012' : '🗨️ كومنت'} — ${esc(a.who)}</b>
       <span class="sub"> · ${new Date(a.at).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' })}${a.note ? ' · ' + esc(a.note) : ''}</span>
       <p>${esc(a.text)}</p><div class="acts">${a.link ? `<a href="${esc(a.link)}" target="_blank" rel="noopener">افتح ورد</a>` : ''}<button data-id="${esc(a.id)}">تم</button></div></div>`).join('');
     $('alerts').querySelectorAll('button[data-id]').forEach(b => b.onclick = async () => {
