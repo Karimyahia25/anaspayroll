@@ -1080,7 +1080,7 @@ function babyView() {
     <div id="clist">${rows.slice(0, BB.shown).map(r => {
       const grp = [r.hasD && 'diaper', r.hasM && 'milk'].filter(Boolean), tk = (r.hasD ? 'd' : '') + (r.hasM ? 'm' : '');
       const its = r.keep.slice(0, 3).map(x => '• ' + nm(x[0])).join('\n');
-      const msg = `أهلاً ${greetA(r.name)} 🌿\nمعاك صيدلية أنس نحيلة، بنطمن على حضرتك وعلى البيبي 💚\nحسب آخر مرة، الظاهر إن دول قربوا يخلصوا:\n${its}\nمتوفرين بكل المقاسات، ونوصّلهم لحد باب بيتك لو تحب.`;
+      const msg = `أهلاً ${greetA(r.name)} 🌿\nمعاك صيدلية أنس نحيلة، بنطمن على حضرتك وعلى البيبي 💚\nآخر مرة حضرتك أخدت من عندنا:\n${its}\nلو محتاج تاني، ابعتلنا ونوصّلهم لحد باب بيتك.`;
       return campCard(r, 'baby', grp, msg, tk);
     }).join('') || '<div class="banner">مفيش عملاء بالفلاتر دي.</div>'}</div>
     ${rows.length > BB.shown ? `<button class="ghost more" id="bmore">عرض المزيد (${rows.length - BB.shown})</button>` : ''}`;
