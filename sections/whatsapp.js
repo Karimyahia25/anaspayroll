@@ -220,7 +220,7 @@ function shell() {
     <div class="wtabs">
       <button data-t="list">📋 قايمة النهارده</button>
       <button data-t="inbox">💬 صندوق الردود<span id="waInboxN"></span></button>
-      <button data-t="arrived">📦 وصل لهم</button>
+      <button data-t="arrived">📦 طلبات العملاء</button>
       <button data-t="search">🔎 بحث بالاسم أو الرقم</button>
       <button data-t="events">📥 الردود واللي اتبعت</button>
       <button data-t="auto">⚙️ الأوتوماتيك</button>
