@@ -9,8 +9,8 @@ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Pr
 
 self.addEventListener('push', e => {
   e.waitUntil((async () => {
-    await self.registration.showNotification('💬 رد جديد على واتساب الصيدلية', {
-      body: 'عميل رد عليكم — افتح التطبيق وشوف مين',
+    await self.registration.showNotification('🔔 عميل محتاج رد', {
+      body: 'افتح التطبيق وشوف مين (واتساب / ماسنجر / كومنت)',
       icon: 'icons/wa-192.png', badge: 'icons/wa-192.png', tag: 'wa-inbox', renotify: true, requireInteraction: true, silent: false, lang: 'ar', dir: 'rtl',
       vibrate: [600, 200, 600, 200, 600, 200, 900], data: { url: './' },
     });
