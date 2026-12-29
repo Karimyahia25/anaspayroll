@@ -160,25 +160,29 @@ async function unclaim(id) {
 // (27/12) التسجيلات القديمة باسمه العربي تتحسب على الاسم الإنجليزي
 const enName = n => String(n || '').trim() === 'أحمد طارق' ? 'AHMED TAREK' : /^(د\.?\s*)?محمد وجيه$/.test(String(n || '').trim()) ? 'WAGEH' : n;
 const enWho = rows => { rows.forEach(r => { r.byName = enName(r.byName); }); return rows; };
-const LOGC_KEY = 'crm_log_cache_v2', LOGC_OVERLAP = 10 * 60e3;
+const LOGC_KEY = 'crm_log_cache_v2', LOGC_OVERLAP = 2 * 36e5;
 let LOG_ALL = false, LOGC = { fullDay: '' };   // LOG_ALL = السجل اللي في الذاكرة هو سجل الكل (مش سجل موظف واحد)
 const logUid = () => { try { const u = getAuth(getApp()).currentUser; return (u && u.uid) || ''; } catch (e) { return ''; } };
-const lastAtOf = rows => rows.reduce((m, r) => (r.at && r.at > m ? r.at : m), '');
-const logCacheSave = () => { if (!LOG_ALL) return; try { localStorage.setItem(LOGC_KEY, JSON.stringify({ u: logUid(), days: LOG_DAYS, fullDay: LOGC.fullDay, lastAt: lastAtOf(LOG), rows: LOG })); } catch (e) { /* الكاش اختياري */ } };
+// (29/12) «الجديد» = من آخر مرة **سحبنا من السيرفر** — مش من آخر تسجيل عندنا: تسجيلنا إحنا كان بيقدّم العلامة فيتسقط شغل الأجهزة التانية.
+// الكاش القديم (من غير وقت سحب) بيرجع من يوم قبل آخر قراية كاملة، فالناقص بيتسحب لوحده.
+const sinceOf = (syncAt, fullDay) => new Date(syncAt ? new Date(syncAt).getTime() - LOGC_OVERLAP : new Date(fullDay + 'T00:00:00').getTime() - 864e5).toISOString();
+const logCacheSave = () => { if (!LOG_ALL) return; try { localStorage.setItem(LOGC_KEY, JSON.stringify({ u: logUid(), days: LOG_DAYS, fullDay: LOGC.fullDay, syncAt: LOGC.syncAt, rows: LOG })); } catch (e) { /* الكاش اختياري */ } };
 async function loadAllLog() {
   const cut = addDays(today(), -LOG_DAYS), uid = logUid();
   let c = null; try { c = JSON.parse(localStorage.getItem(LOGC_KEY) || 'null'); } catch (e) {}
-  const ok = !!(c && c.u && c.u === uid && c.days === LOG_DAYS && c.fullDay >= addDays(today(), -6) && Array.isArray(c.rows) && c.lastAt);
+  const ok = !!(c && c.u && c.u === uid && c.days === LOG_DAYS && c.fullDay >= addDays(today(), -6) && Array.isArray(c.rows));
+  const started = new Date().toISOString();   // لو القراية جت من كاش الجهاز (أوفلاين) العلامة متتقدمش
   let rows;
   if (ok) {                                                    // تدريجي: الجديد بس
-    const since = new Date(new Date(c.lastAt).getTime() - LOGC_OVERLAP).toISOString();
-    const fresh = (await getDocs(query(collection(DB, 'crm_log'), where('at', '>', since)))).docs.map(d => ({ _id: d.id, ...d.data() }));
+    const snap = await getDocs(query(collection(DB, 'crm_log'), where('at', '>', sinceOf(c.syncAt, c.fullDay))));
+    const fresh = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
     const byId = new Map(c.rows.map(r => [r._id, r])); fresh.forEach(r => byId.set(r._id, r));
     rows = [...byId.values()].filter(r => r.day >= cut);
-    LOGC = { fullDay: c.fullDay };
+    LOGC = { fullDay: c.fullDay, syncAt: snap.metadata.fromCache ? c.syncAt : started };
   } else {                                                     // (19/12) قراية كاملة مرة في الأسبوع بس
-    rows = (await getDocs(query(collection(DB, 'crm_log'), where('day', '>=', cut)))).docs.map(d => ({ _id: d.id, ...d.data() }));
-    LOGC = { fullDay: today() };
+    const snap = await getDocs(query(collection(DB, 'crm_log'), where('day', '>=', cut)));
+    rows = snap.docs.map(d => ({ _id: d.id, ...d.data() }));
+    LOGC = snap.metadata.fromCache ? { fullDay: '' } : { fullDay: today(), syncAt: started };
   }
   LOG_ALL = true; LOG = enWho(rows); logCacheSave();
   return rows;
@@ -824,18 +828,18 @@ async function loadNotes() {
   const uid = logUid(); let c = null; try { c = JSON.parse(localStorage.getItem(NOTEC_KEY) || 'null'); } catch (e) {}
   const ok = !!(c && c.u && c.u === uid && c.fullDay === today() && c.map);
   try {
-    const q = ok ? query(collection(DB, 'crm_notes'), where('at', '>', new Date(new Date(c.last || '1970-01-01T00:00:00.000Z').getTime() - LOGC_OVERLAP).toISOString())) : collection(DB, 'crm_notes');
-    const map = ok ? c.map : {};
-    (await getDocs(q)).docs.forEach(d => { map[d.id] = d.data(); });
+    const q = ok ? query(collection(DB, 'crm_notes'), where('at', '>', sinceOf(c.sync, c.fullDay))) : collection(DB, 'crm_notes');
+    const map = ok ? c.map : {}, started = new Date().toISOString(), snap = await getDocs(q);
+    snap.docs.forEach(d => { map[d.id] = d.data(); });
     Object.assign(NOTES, map); NOTES_ERR = '';
-    try { localStorage.setItem(NOTEC_KEY, JSON.stringify({ u: uid, fullDay: ok ? c.fullDay : today(), last: lastAtOf(Object.values(map)), map })); } catch (e) {}
+    try { localStorage.setItem(NOTEC_KEY, JSON.stringify({ u: uid, fullDay: ok ? c.fullDay : snap.metadata.fromCache ? '' : today(), sync: snap.metadata.fromCache ? c && c.sync : started, map })); } catch (e) {}
   } catch (e) { NOTES_ERR = e.code || e.message || 'error'; }
 }
 async function saveNote(id, text) {
   const rec = { text: String(text).trim().slice(0, 500), byName: MY.name || '', uid: logUid(), at: new Date().toISOString(), day: today() };
   if (!LOCAL) await setDoc(doc(DB, 'crm_notes', String(id)), rec);
   NOTES[id] = rec;
-  if (!LOCAL) { try { const c = JSON.parse(localStorage.getItem(NOTEC_KEY) || 'null'); if (c && c.map) { c.map[id] = rec; c.last = lastAtOf(Object.values(c.map)); localStorage.setItem(NOTEC_KEY, JSON.stringify(c)); } } catch (e) {} }
+  if (!LOCAL) { try { const c = JSON.parse(localStorage.getItem(NOTEC_KEY) || 'null'); if (c && c.map) { c.map[id] = rec; localStorage.setItem(NOTEC_KEY, JSON.stringify(c)); } } catch (e) {} }
 }
 const noteView = id => { const n = NOTES[id]; return n && n.text ? `<div class="last nt">📝 ${esc(n.text)} <span class="meta">— ${esc(n.byName || '')} · ${D(n.day)}</span></div>` : ''; };
 const noteBox = id => `<div data-ntb="${id}">${noteView(id)}</div>`;
