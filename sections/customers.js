@@ -131,7 +131,7 @@ async function load() {
   await applyDeleted();
   await loadNoInt();
   LOADED = Date.now();
-  CLAIM = {}; (await getDocs(query(collection(DB, 'crm_claim'), where('at', '>=', addDays(today(), -CLAIM_DAYS))))).docs.forEach(d => { CLAIM[d.id] = d.data(); });
+  await loadClaims();
   await loadPrices();
   await loadNotes();
   dropSocial();
@@ -153,11 +153,29 @@ async function claim(id) {
   const c = cardFor(id), snap = {}; SNAP.forEach(k => { if (c[k] !== undefined) snap[k] = c[k]; });
   const rec = { uid: MY.uid, name: MY.name, at: today(), d: JSON.stringify(snap) };
   if (!LOCAL) await setDoc(doc(DB, 'crm_claim', String(id)), { ...rec, ts: serverTimestamp() });
-  CLAIM[id] = rec;
+  CLAIM[id] = rec; claimCacheSave();
 }
 async function unclaim(id) {
   if (!LOCAL) await deleteDoc(doc(DB, 'crm_claim', String(id)));
-  delete CLAIM[id];
+  delete CLAIM[id]; claimCacheSave();
+}
+/* (31/12، حصة Firebase) «أنا هتابعه» تدريجي: أول فتحة في اليوم بتقرا القايمة كلها (~600 مستند)، وبعدها الجديد بس (ts).
+   الاسم اللي اتشال من جهاز تاني بيختفي هنا تاني يوم (مع القراية الكاملة). */
+const CLMC_KEY = 'crm_claim_cache_v1';
+let CLMC = { fullDay: '', sync: '' };
+const claimCacheSave = () => { if (LOCAL) return; try { localStorage.setItem(CLMC_KEY, JSON.stringify({ u: logUid(), ...CLMC, map: CLAIM })); } catch (e) { /* الكاش اختياري */ } };
+async function loadClaims() {
+  let c = null; try { c = JSON.parse(localStorage.getItem(CLMC_KEY) || 'null'); } catch (e) {}
+  const ok = !!(c && c.u && c.u === logUid() && c.fullDay === today() && c.sync && c.map);
+  const cut = addDays(today(), -CLAIM_DAYS), started = new Date().toISOString();
+  const snap = await getDocs(query(collection(DB, 'crm_claim'), ok ? where('ts', '>', new Date(new Date(c.sync).getTime() - LOGC_OVERLAP)) : where('at', '>=', cut)));
+  const map = ok ? c.map : {};
+  snap.docs.forEach(d => { const { ts, ...rec } = d.data(); map[d.id] = rec; });
+  Object.keys(map).forEach(id => { if (!(map[id].at >= cut)) delete map[id]; });
+  CLAIM = map;
+  const offline = snap.metadata.fromCache;                     // قراية من كاش الجهاز: العلامة متتقدمش
+  CLMC = ok ? { fullDay: c.fullDay, sync: offline ? c.sync : started } : { fullDay: offline ? '' : today(), sync: offline ? '' : started };
+  claimCacheSave();
 }
 /* (27/11 → 7/12) كاش سجل التواصل للأدمن/المشاهد/الجهاز المشترك: بيقرا سجل كل الموظفين (مستند لكل تواصل — 800+ مستند دلوقتي).
    (7/12، حصة Firebase) كاش **تدريجي** في الجهاز (localStorage): أول فتحة في اليوم بتقرا السجل كله، والفتحات اللي بعدها بتقرا **الجديد بس**
@@ -198,7 +216,7 @@ async function applyDeleted() {
   try {
     const d = await getDoc(doc(DB, 'crm', 'dellog')); if (!d.exists()) return;
     const gone = new Set(JSON.parse(d.data().d).map(x => x[0]));
-    LOG = LOG.filter(x => !gone.has(x._id)); logCacheSave();
+    LOG = LOG.filter(x => !gone.has(x._id)); NOINT_OLD = NOINT_OLD.filter(x => !gone.has(x._id)); logCacheSave();
   } catch (e) { /* مش أساسي */ }
 }
 async function loadNoInt() {
@@ -1312,8 +1330,7 @@ async function autoRefresh() {
     if (m.exists() && JSON.parse(m.data().d).at !== META.at) { H = null; BYC = null; IK = null; TOP = null; WON.rows = null; PR.rows = null; Object.keys(CUSTOM).forEach(k => delete CUSTOM[k]); await load(); }
     else {
       if (LOG_ALL) await loadAllLog();
-      await applyDeleted(); await loadNoInt();
-      const cl = {}; (await getDocs(query(collection(DB, 'crm_claim'), where('at', '>=', addDays(today(), -CLAIM_DAYS))))).docs.forEach(d => { cl[d.id] = d.data(); }); CLAIM = cl;
+      await applyDeleted(); await loadClaims();   // «مش مهتم» الجديد جوه السجل التدريجي نفسه — مفيش داعي نقراه كله كل 10 دقايق
     }
     if (idle()) { const y = window.scrollY; render(); window.scrollTo(0, y); }
   } catch (e) { /* المحاولة الجاية */ }
