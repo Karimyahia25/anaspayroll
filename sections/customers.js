@@ -419,7 +419,7 @@ function card(c) {
     <div class="act"><button class="ghost" data-copy="${c.id}">📋 نسخ الرسالة</button>${c.camp === 'top' ? topImgBtn() : ''}${noteBtn(c.id)}
       ${TIPS_ON && tkOf(c) ? `<button class="ghost" data-newtip="${c.id}">🔄 غيّر النصيحة</button><button class="ghost" data-notip="${c.id}">${NOTIP[c.id] ? '💡 بنصيحة' : '🚫 من غير نصيحة'}</button>` : ''}
       ${ROLE === 'emp' && !ow ? `<button data-claim="${c.id}">✋ أنا هتابعه</button>` : ''}
-      ${edit && (ROLE !== 'emp' || me) ? RES.map(([k, t, cl]) => `<button class="r-${cl}" data-res="${k}" data-id="${c.id}">${t}</button>`).join('') : ''}</div>
+      ${edit && (ROLE !== 'emp' || me || c.camp === 'top') ? RES.map(([k, t, cl]) => `<button class="r-${cl}" data-res="${k}" data-id="${c.id}">${t}</button>`).join('') : ''}</div>
     ${ow ? `<div class="asg">👤 ${me ? 'معاك' : `مع <b>${esc(ow.name)}</b>`} من ${ow.at === today() ? 'النهارده' : D(ow.at)}
         ${ROLE === 'admin' || me ? `<button class="ghost sm" data-unclaim="${c.id}">${me ? 'سيبه لحد تاني' : 'شيل الاسم'}</button>` : ''}</div>` : ''}
     ${last}${noteBox(c.id)}</div>`;
@@ -1240,8 +1240,8 @@ function topView() {
     return { c, rank: i + 1, total, visits, last, name: nm(info[0]) || String(c), ph: info[1] || [], deliv: info[3], area: info[4] || '', street: info[5] || '',
       keep: [...(BYC[c] || [])].sort((a, b) => b[1].localeCompare(a[1])).slice(0, 4) };
   }).filter(r => !(/^\d+$/.test(r.name) && !r.ph.length)   // (28/12، طلبه) حساب رقمي من غير تليفون (13071) = مش عميل
-    && !noInt(r.c) && !(TP.kind === 'new' && topSent(r.c)) && !(ROLE === 'emp' && owner(r.c)) && (!q || r.name.toLowerCase().includes(q) || r.ph.join(' ').includes(q)));
-  const html = `<p class="why"><b>⭐ أهم 70 عميل</b> — أعلى صافي مشتريات في آخر 12 شهر، بشرط يكون اشترى في آخر ${TOP.active} يوم (لحد ${D(TOP.ref)}). مرتبين من الأكبر. <b>${N(rows.length)}</b> عميل.</p>
+    && !noInt(r.c) && !(TP.kind === 'new' && topSent(r.c)) && (!q || r.name.toLowerCase().includes(q) || r.ph.join(' ').includes(q)));
+  const html = `<p class="why"><b>⭐ أهم 70 عميل</b> — أعلى صافي مشتريات في آخر 12 شهر، بشرط يكون اشترى في آخر ${TOP.active} يوم (لحد ${D(TOP.ref)}). مرتبين من الأكبر. <b>العرض: أي موظف يبعت لأي عميل ما اتبعتلوش، وبعدها يدوس «💬 بعتنا واتس»</b> حتى لو عليه اسم زميل. <b>${N(rows.length)}</b> عميل.</p>
     <div class="ctl"><input type="search" id="tq" placeholder="اسم العميل أو التليفون" value="${esc(TP.q)}"></div>
     <div class="ctl chips">${[['new', 'لسه متبعتلوش'], ['', 'الكل']].map(([k, t]) => `<button class="chip ${TP.kind === k ? 'on' : ''}" data-kind="${k}">${t}</button>`).join('')}</div>
     <div id="clist">${rows.map(r => campCard({ ...r, v90: r.total }, 'top', [], topMsg(r.name))).join('') || '<div class="banner">مفيش عملاء بالبحث ده.</div>'}</div>`;
