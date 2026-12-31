@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-F</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-G</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -1284,6 +1284,8 @@ let WEEKLY = new Set(['85']);   // (4/12) بيتغيّر من لوحة التح�
 // (1/12، قراره) الدليفري 61 الصغير · 89 هيثم · 94 محمد رجب · 96 عمر بيقبضوا أسبوعي: داخلين في كل الإجماليات (الأساسي والساعات…) **ماعدا «صافي المرتبات»** — أحمد علي 9 فاضل في الصافي لأنه بيقبض شهري
 const NET_OUT = new Set(['61', '89', '94', '96', '106']);
 const inTotals = r => !WEEKLY.has(String(r.code));
+/* (31/12، طلبه) بلاطة لوحدها: الدليفري اللي بيقبض أسبوعي (NET_OUT) + أحمد علي 9. أحمد علي داخل كمان في «صافي المرتبات». */
+const isWk = r => NET_OUT.has(String(r.code)) || String(r.code) === '9';
 
 function statTiles(items, box){
   const B = box || 'tileBox';
@@ -2586,13 +2588,14 @@ const cashPen = code => (CASHP && !CASHP.loading && CASHP.map[String(code).trim(
 
 /* ================= تفاصيل البطاقات ================= */
 function tileRows(kind){
-  const R = DASH.rows, F2 = v => F(v || 0);
+  // تفاصيل «صافي المرتبات» لازم تطابق رقم البلاطة؛ «wk» = الأسبوعيين + أحمد علي
+  const R = kind === 'wk' ? DASH.rows.filter(isWk) : kind === 'net' ? DASH.rows.filter(r => inTotals(r) && !NET_OUT.has(String(r.code))) : DASH.rows, F2 = v => F(v || 0);
   const has = f => R.filter(f);
   const tbl = (head, body) => `<div class="scroll"><table><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${body}</table></div>`;
   const sortD = (a, b) => (b.v || 0) - (a.v || 0);
 
-  if (kind === 'basic' || kind === 'net' || kind === 'hours' || kind === 'bonusOnly' || kind === 'push' || kind === 'social' || kind === 'ded'){
-    const pick = { basic:['الراتب الأساسي','basic'], net:['الصافي','net'], hours:['الساعات','hours'],
+  if (kind === 'wk' || kind === 'basic' || kind === 'net' || kind === 'hours' || kind === 'bonusOnly' || kind === 'push' || kind === 'social' || kind === 'ded'){
+    const pick = { wk:['الدليفري الأسبوعي + أحمد علي','net'], basic:['الراتب الأساسي','basic'], net:['الصافي','net'], hours:['الساعات','hours'],
                    bonusOnly:['الحوافز','bonusOnly'], push:['عمولة البوشينج','pushAuto'], social:['حافز أوردر السوشيال','socialAuto'],
                    ded:['إجمالي الخصومات','totalDed'] }[kind];
     const list = R.map(r => ({ n: r.name, c: r.code,
@@ -3119,6 +3122,7 @@ function payPanel(rows){
   const tot = rows.filter(inTotals), weekly = rows.filter(r => !inTotals(r));
   const netRows = tot.filter(r => !NET_OUT.has(String(r.code)));
   const sum = k => tot.reduce((a,r) => a + (+r[k] || 0), 0);
+  const wk = rows.filter(isWk);
   const comm = sum('pushAuto'), soc = sum('socialAuto');
   const oldPub = rows.length && rows.every(r => r.pushAuto === undefined);
   const noSales = !oldPub && rows.length && rows.every(r => !r.sales);
@@ -3141,6 +3145,7 @@ function payPanel(rows){
     ${statTiles([
       {label:'إجمالي المرتبات الأساسية', value:F(sum('basic'))+' ج', sub:'قبل أي خصم أو حافز', k:'basic'},
       {label:'صافي المرتبات', value:F(netRows.reduce((a,r) => a + (+r.net || 0), 0))+' ج', hi:true, sub:(netRows.length === tot.length ? tot.length+' كشف' : netRows.length+' كشف (من غير الدليفري — بيقبضوا أسبوعي)'), k:'net'},
+      {label:'الدليفري الأسبوعي + أحمد علي', value:F(wk.reduce((a,r) => a + (+r.net || 0), 0))+' ج', sub:wk.length+' كشف', k:'wk'},
       {label:'ساعات العمل', value:HN(sum('hours')), k:'hours'},
       {label:'الخصومات', value:F(sum('totalDed'))+' ج', k:'ded'},
       {label:'خصم التأخير', value:F(sum('lateDed'))+' ج', k:'late'},
