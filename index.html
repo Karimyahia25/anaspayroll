@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-B</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-C</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -701,15 +701,29 @@ function realCust(code, name){
 /* حافز أوردر السوشيال (قرار د. يحيى 3/11): 5 ج للبائع عن كل فاتورة بيع اسم العميل فيها «سوشيال»، من 1/11/2026.
    البائع social = محدش ياخد · صاحب الصيدلية (dr ans) مش في شيت الموظفين فمبياخدش · المرتجع مبيتخصمش (فاتورة المرتجع
    مفيهاش اسم العميل ولا رابط للفاتورة الأصلية). بيتخصم من ربح الحملة في تقرير السوشيال (سيرفر الصيدلية). */
-/* (27/11، قراره) بيتخصم 20% من عدد أوردرات السوشيال لكل موظف قبل الحساب (مرتجعات/أوردرات مش بتتم) — العدد المدفوع = round(N × 0.8) */
-let SOCIAL_ORDER = { from: new Date(2026, 10, 1), each: 5, cut: 0.2 };   // (4/12) بيتغيّر من لوحة التحكم (panel/pay)
+/* (31/12، قراره) خصم الـ20% اتشال (كان من 27/11) لأن المرتجعات بقت بتتخصم فعلياً. المفتاح اتغير لـ socialCutPct علشان القيمة المحفوظة القديمة متغلبش */
+let SOCIAL_ORDER = { from: new Date(2026, 10, 1), each: 5, cut: 0 };   // (4/12) بيتغيّر من لوحة التحكم (panel/pay)
 let SOCIAL_MARK = 'سوشيال';
-let RET_SHARED = new Set(['80']);   // (29/12، قراره) مرتجعات السوشيال بتاعة كريم (80) بتتوزع على باقي الموظفين بنسبة أوردراتهم — من لوحة التحكم panel/pay.retShared
+let RET_SHARED = new Set(['80']);   // (31/12، قراره) برا حافز السوشيال خالص (كريم 80): لا حافز ولا خصم، ومرتجعاته بتتوزع على الباقيين — من لوحة التحكم panel/pay.retShared
 const socialPaid = n => Math.round((+n || 0) * (1 - SOCIAL_ORDER.cut));
 /* (4/12، طلبه) الحافز على أول مرة العميل ياخد من الصيدلية بس — عمود «أول مرة للعميل» في ملف المبيعات (السيرفر بيحسبه). ملف قديم من غير العمود = زي الأول */
 /* (28/12، قراره) مرتجعات السوشيال بتتخصم من حافز الموظف اللي عمل فاتورة المرتجع: فاتورة مرتجع فيها صنف من أصناف الحملة (حفاضات MOLFIX · ألبان فئة MILK · LIMITLESS · IVERZINE · ROSES SHOWER) = أوردر واحد بيتشال من العدد المدفوع (5 ج) */
 const isSocialProd = (item, cat) => { const n = String(item == null ? '' : item).toUpperCase(); return /MOLFIX|LIMITLESS|IVERZINE|ROSES SHOWER/.test(n) || String(cat == null ? '' : cat).trim().toUpperCase() === 'MILK'; };
-const isSocialReturn = x => x.ret && x.socProd && x.dt >= SOCIAL_ORDER.from && x.seller && x.seller.toLowerCase() !== 'social';
+/* (31/12) مرتجع سوشيال = فيه صنف من أصناف الحملة أو على اسم عميل «سوشيال» — أي بائع (حتى social أو من غير اسم: دول بيتوزعوا) */
+const isSocialReturn = x => x.ret && x.dt >= SOCIAL_ORDER.from && (x.socProd || String(x.cust || '').includes(SOCIAL_MARK));
+/* (31/12، قراره) كل موظف بيتخصم منه المرتجع اللي هو عمله (5 ج). اللي مالوش موظف (social / غير معروف) + مرتجعات RET_SHARED
+   بيتقسموا بالتساوي على الموظفين اللي عندهم أوردرات سوشيال. total = كل مرتجعات السوشيال في الملف. */
+function shareSocialReturns(rows, total){
+  const out = r => RET_SHARED.has(String(r.code));
+  const pool = total - rows.reduce((a, r) => a + (out(r) ? 0 : (r.socialRet || 0)), 0);
+  rows.forEach(r => { r.socialRetOwn = r.socialRet || 0; if (out(r)){ r.socialN = 0; r.socialRet = 0; } });
+  const rec = rows.filter(r => !out(r) && r.socialN > 0).sort((a, b) => b.socialN - a.socialN);
+  if (pool > 0 && rec.length){
+    const base = Math.floor(pool / rec.length), extra = pool % rec.length;
+    rec.forEach((r, i) => { r.socialRet = (r.socialRet || 0) + base + (i < extra ? 1 : 0); });
+  }
+  rows.forEach(r => { r.socialBonus = Math.max(0, socialPaid(r.socialN) - (r.socialRet || 0)) * SOCIAL_ORDER.each; });
+}
 const isSocialOrder = x => !x.ret && x.first !== false && SOCIAL_ORDER.each > 0 && x.dt >= SOCIAL_ORDER.from && x.cust.includes(SOCIAL_MARK)
   && x.seller && x.seller.toLowerCase() !== 'social';
 function parseSales(wb, ps, pe, rates){
@@ -831,17 +845,7 @@ function buildKPI(people, sales, items, W0, crmFn){
       socialN: b.social, socialRet: b.socRet, socialBonus: Math.max(0, socialPaid(b.social) - b.socRet) * SOCIAL_ORDER.each });
   });
 
-  /* (29/12، قراره) مرتجعات السوشيال بتاعة RET_SHARED (كريم) مبتتخصمش منه — بتتوزع على باقي الموظفين اللي عندهم أوردرات سوشيال بنسبة عدد أوردراتهم (أكبر باقي) */
-  { const pool = rows.filter(r => RET_SHARED.has(String(r.code))).reduce((a, r) => a + (r.socialRet || 0), 0);
-    const rec = rows.filter(r => !RET_SHARED.has(String(r.code)) && r.socialN > 0), tot = rec.reduce((a, r) => a + r.socialN, 0);
-    rows.forEach(r => { r.socialRetOwn = r.socialRet || 0; if (RET_SHARED.has(String(r.code))) r.socialRet = 0; });
-    if (pool > 0 && tot > 0){
-      const q = rec.map(r => ({ r, x: pool * r.socialN / tot })); let left = pool - q.reduce((a, o) => a + Math.floor(o.x), 0);
-      q.forEach(o => o.r.socialRet = (o.r.socialRet || 0) + Math.floor(o.x));
-      q.sort((a, b) => (b.x - Math.floor(b.x)) - (a.x - Math.floor(a.x)) || b.r.socialN - a.r.socialN);
-      for (let i = 0; left > 0 && i < q.length; i++, left--) q[i].r.socialRet++;
-    }
-    rows.forEach(r => { r.socialBonus = Math.max(0, socialPaid(r.socialN) - (r.socialRet || 0)) * SOCIAL_ORDER.each; }); }
+  shareSocialReturns(rows, sales.filter(isSocialReturn).length);
   const inc = rows.filter(r => r.include);
   const mx = k => Math.max(0, ...inc.map(r => r[k] || 0));
   const M = { perHour: mx('perHour'), contacts: mx('contacts'), pushPct: mx('pushPct'), custPct: mx('custPct') };
@@ -2671,11 +2675,11 @@ async function loadFeatures(){
 }
 /* (4/12) لوحة التحكم ← المرتبات: حافز أوردر السوشيال · القبض الأسبوعي · العملاء الوهميين · بداية خصم كروت الآجل.
    قواعد التأخير والعمولة والأوزان مكانها شيت «دليل_وافتراضات» في إكسل المرتبات (مش هنا). */
-const PAY_DEF = { socialEach: 5, socialCut: 20, socialFrom: '2026-11-01', socialMark: 'سوشيال', weekly: ['85'], fakeCust: ['13071'], posFrom: '2026-11-01', retShared: ['80'] };
+const PAY_DEF = { socialEach: 5, socialCutPct: 0, socialFrom: '2026-11-01', socialMark: 'سوشيال', weekly: ['85'], fakeCust: ['13071'], posFrom: '2026-11-01', retShared: ['80'] };
 window.PAY_DEF = PAY_DEF;
 function applyPay(p){
   const v = { ...PAY_DEF, ...(p || {}) }, [y, m, d] = String(v.socialFrom).split('-').map(Number);
-  SOCIAL_ORDER = { from: new Date(y, (m || 1) - 1, d || 1), each: +v.socialEach || 0, cut: (+v.socialCut || 0) / 100 };
+  SOCIAL_ORDER = { from: new Date(y, (m || 1) - 1, d || 1), each: +v.socialEach || 0, cut: (+v.socialCutPct || 0) / 100 };
   SOCIAL_MARK = String(v.socialMark || 'سوشيال'); RET_SHARED = new Set((v.retShared || []).map(String));
   WEEKLY = new Set((v.weekly || []).map(String)); FAKE_CUST = new Set((v.fakeCust || []).map(String)); POS_FROM = String(v.posFrom);
 }
@@ -2708,7 +2712,7 @@ async function openWizard(){
 let PNL_ON = false;
 async function openPanel(){
   if (PNL_ON) return; PNL_ON = true;
-  try { const m = await import('./sections/panel.js?v=8'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF, { emailFor, defPass, DOMAIN }); }
+  try { const m = await import('./sections/panel.js?v=9'); await m.mountPanel($('panelRoot'), ROLE, FEAT_DEF, { emailFor, defPass, DOMAIN }); }
   catch (e) { PNL_ON = false; $('panelRoot').innerHTML = `<div class="card"><div class="banner bad">مقدرتش أحمّل لوحة التحكم: ${esc(e.code || e.message)}</div></div>`; }
 }
 
@@ -3130,7 +3134,7 @@ function payPanel(rows){
       {label:'خصم التأخير', value:F(sum('lateDed'))+' ج', k:'late'},
       {label:'الحوافز', value:F(sum('bonus') - comm - soc)+' ج', k:'bon'},
       {label:'عمولة البوشينج', value:F(comm)+' ج', k:'push'},
-      {label:'حافز أوردر السوشيال', value:F(soc)+' ج', sub:`${SOCIAL_ORDER.each} ج × ${tot.reduce((a,r)=>a+socialPaid(r.socialN),0)} أوردر (بعد خصم ${SOCIAL_ORDER.cut * 100}% من ${tot.reduce((a,r)=>a+(+r.socialN||0),0)}) − ${tot.reduce((a,r)=>a+(+r.socialRet||0),0)} مرتجع`, k:'social'},
+      {label:'حافز أوردر السوشيال', value:F(soc)+' ج', sub:`${SOCIAL_ORDER.each} ج × ${tot.reduce((a,r)=>a+socialPaid(r.socialN),0)} أوردر${SOCIAL_ORDER.cut ? ` (بعد خصم ${SOCIAL_ORDER.cut * 100}%)` : ''} − ${tot.reduce((a,r)=>a+(+r.socialRet||0),0)} مرتجع`, k:'social'},
       {label:'جزاءات إدارية', value:F(sum('adminPen'))+' ج', k:'pen'},
       {label:'المسحوبات', value:F(sum('adv'))+' ج', k:'adv'}], 'tileBox')}
     <div id="tileBox"></div>

@@ -89,7 +89,7 @@ function cashDiff(b, a) {
 function payDiff(b, a) {
   b = b || window.PAY_DEF || {}; a = a || {}; const out = [];
   if (+b.socialEach !== +a.socialEach) out.push(`حافز السوشيال: ${b.socialEach} ← ${a.socialEach} ج`);
-  if (+b.socialCut !== +a.socialCut) out.push(`خصم أوردرات السوشيال: ${b.socialCut}% ← ${a.socialCut}%`);
+  if (+b.socialCutPct !== +a.socialCutPct) out.push(`خصم أوردرات السوشيال: ${b.socialCutPct}% ← ${a.socialCutPct}%`);
   if (b.socialFrom !== a.socialFrom) out.push(`السوشيال من ${a.socialFrom}`);
   if (b.socialMark !== a.socialMark) out.push(`علامة السوشيال «${a.socialMark}»`);
   if (String(b.weekly || []) !== String(a.weekly || [])) out.push('القبض الأسبوعي');
@@ -381,7 +381,7 @@ function renderPay() {
     <div class="grp">حافز أوردر السوشيال (للبائع عن كل فاتورة اسم العميل فيها العلامة)</div>
     <div class="num">
       <div><label>المبلغ لكل أوردر (ج) — 0 = مقفول</label><input type="number" min="0" max="100" step="0.5" data-p="socialEach" value="${C.socialEach}" ${ro}></div>
-      <div><label>خصم من العدد قبل الحساب (%) — مرتجعات/أوردرات مش بتتم</label><input type="number" min="0" max="90" data-p="socialCut" value="${C.socialCut}" ${ro}></div>
+      <div><label>خصم من العدد قبل الحساب (%) — مرتجعات/أوردرات مش بتتم</label><input type="number" min="0" max="90" data-p="socialCutPct" value="${C.socialCutPct}" ${ro}></div>
       <div><label>من تاريخ</label><input type="date" data-p="socialFrom" value="${esc(C.socialFrom)}" ${ro}></div>
       <div><label>الكلمة في اسم العميل</label><input type="text" maxlength="20" data-p="socialMark" value="${esc(C.socialMark)}" ${ro}></div>
     </div>
@@ -396,16 +396,16 @@ function renderPay() {
   if (!adm()) return;
   B.querySelector('#pSave').onclick = async () => {
     const g = k => B.querySelector(`[data-p="${k}"]`).value;
-    const v = { socialEach: +g('socialEach'), socialCut: +g('socialCut'), socialFrom: g('socialFrom'), socialMark: g('socialMark').trim(),
+    const v = { socialEach: +g('socialEach'), socialCutPct: +g('socialCutPct'), socialFrom: g('socialFrom'), socialMark: g('socialMark').trim(),
       weekly: codes(g('weekly')), fakeCust: codes(g('fakeCust')), posFrom: g('posFrom') };
-    const err = !(v.socialEach >= 0 && v.socialEach <= 100) ? 'حافز السوشيال من 0 لـ 100 ج' : !(v.socialCut >= 0 && v.socialCut <= 90) ? 'الخصم من 0 لـ 90%'
+    const err = !(v.socialEach >= 0 && v.socialEach <= 100) ? 'حافز السوشيال من 0 لـ 100 ج' : !(v.socialCutPct >= 0 && v.socialCutPct <= 90) ? 'الخصم من 0 لـ 90%'
       : !/^\d{4}-\d{2}-\d{2}$/.test(v.socialFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(v.posFrom) ? 'اختار التواريخ' : !v.socialMark ? 'اكتب كلمة السوشيال' : '';
     if (err) { B.querySelector('#pnlMsg').innerHTML = `<span class="err">⚠ ${esc(err)}</span>`; return; }
     await savePay(v, '');
   };
 }
 async function savePay(v, note) {
-  const before = payNow(), clean = { socialEach: +v.socialEach, socialCut: +v.socialCut, socialFrom: v.socialFrom, socialMark: v.socialMark || 'سوشيال',
+  const before = payNow(), clean = { socialEach: +v.socialEach, socialCutPct: +v.socialCutPct, socialFrom: v.socialFrom, socialMark: v.socialMark || 'سوشيال',
     weekly: v.weekly || [], fakeCust: v.fakeCust || [], posFrom: v.posFrom };
   await persist(async () => {
     await setDoc(doc(db(), 'panel', 'pay'), { ...clean, at: serverTimestamp(), by: who() });
