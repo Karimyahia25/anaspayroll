@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-D</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-E</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -704,7 +704,7 @@ function realCust(code, name){
 /* (31/12، قراره) خصم الـ20% اتشال (كان من 27/11) لأن المرتجعات بقت بتتخصم فعلياً. المفتاح اتغير لـ socialCutPct علشان القيمة المحفوظة القديمة متغلبش */
 let SOCIAL_ORDER = { from: new Date(2026, 10, 1), each: 5, cut: 0 };   // (4/12) بيتغيّر من لوحة التحكم (panel/pay)
 let SOCIAL_MARK = 'سوشيال';
-let RET_SHARED = new Set(['80']);   // (31/12، قراره) برا حافز السوشيال خالص (كريم 80): لا حافز ولا خصم، ومرتجعاته بتتوزع على الباقيين — من لوحة التحكم panel/pay.retShared
+let RET_SHARED = new Set(['80']);   // (31/12، قراره) من غير خصم مرتجع (كريم 80): ياخد الحافز على أوردراته، ومرتجعاته بتتوزع على الباقيين — من لوحة التحكم panel/pay.retShared
 const socialPaid = n => Math.round((+n || 0) * (1 - SOCIAL_ORDER.cut));
 /* (31/12، قراره) الحافز على كل أوردرات السوشيال، عميل جديد أو قديم (قاعدة «أول فاتورة للعميل بس» بتاعت 4/12 اتلغت). المرتجع بيتخصم من الكل. */
 /* (28/12، قراره) مرتجعات السوشيال بتتخصم من حافز الموظف اللي عمل فاتورة المرتجع: فاتورة مرتجع فيها صنف من أصناف الحملة (حفاضات MOLFIX · ألبان فئة MILK · LIMITLESS · IVERZINE · ROSES SHOWER) = أوردر واحد بيتشال من العدد المدفوع (5 ج) */
@@ -716,7 +716,7 @@ const isSocialReturn = x => x.ret && x.dt >= SOCIAL_ORDER.from && (x.socProd || 
 function shareSocialReturns(rows, total){
   const out = r => RET_SHARED.has(String(r.code));
   const pool = total - rows.reduce((a, r) => a + (out(r) ? 0 : (r.socialRet || 0)), 0);
-  rows.forEach(r => { r.socialRetOwn = r.socialRet || 0; if (out(r)){ r.socialN = 0; r.socialRet = 0; } });
+  rows.forEach(r => { r.socialRetOwn = r.socialRet || 0; if (out(r)) r.socialRet = 0; });
   const rec = rows.filter(r => !out(r) && r.socialN > 0).sort((a, b) => b.socialN - a.socialN);
   if (pool > 0 && rec.length){
     const base = Math.floor(pool / rec.length), extra = pool % rec.length;
