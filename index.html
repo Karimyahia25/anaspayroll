@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-E</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-F</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -459,6 +459,18 @@ const norm = s => String(s == null ? '' : s)
   .replace(/[^\u0600-\u06FFa-zA-Z0-9]/g, '')
   .toLowerCase();
 
+/* (31/12، قراره) الكشف بيفصل «مكافأة التزام» و«عمولة نير اكسبير» كل واحدة بسطرها، واللي ماخدش = صفر. من تفاصيل الحوافز،
+   والباقي (لو فيه) يفضل «مكافآت أخرى». */
+const BONUS_SPLIT = [['مكافأة التزام', /التزام/], ['عمولة نير اكسبير', /نير/]];
+const BONUS_GENERIC = ['حافز إكسبير ورواكد', 'مكافآت أخرى'];
+function splitExtra(r){
+  const ex = r.extra || [];
+  const rows = BONUS_SPLIT.map(([label, rx]) => ({ label, value: Math.round((r.bonuses || [])
+    .filter(b => rx.test(String(b.item || ''))).reduce((a, b) => a + (+b.amount || 0), 0) * 100) / 100 }));
+  const rest = Math.round((ex.filter(x => BONUS_GENERIC.includes(x.label)).reduce((a, x) => a + x.value, 0)
+    - rows.reduce((a, x) => a + x.value, 0)) * 100) / 100;
+  return ex.filter(x => !BONUS_GENERIC.includes(x.label)).concat(rows, Math.abs(rest) > 0.004 ? [{ label: 'مكافآت أخرى', value: rest }] : []);
+}
 const PAY_MAP = {};
 [['كود الموظف','code'],['اسم الموظف','name'],['سعر الساعة الشهري','rate'],['معدل الساعة الفعلي','hourly'],
  ['الساعات الفعلية','hours'],['ساعات مرحلة','carried'],['أجر الساعات','wage'],['عدد التأخيرات','lates'],
@@ -1052,7 +1064,7 @@ async function renderEmp(){
   if (d.carried) br += R('ساعات مرحّلة من شهر سابق', HN(d.carried) + ' ساعة');
   br += R('معدل الساعة', F(d.hourly) + ' ج');
   br += R('أجر الساعات', F(d.wage) + ' ج', 'plus');
-  (d.extra || []).forEach(x => br += R(x.label, (x.value < 0 ? '− ' : '+ ') + F(Math.abs(x.value)) + ' ج',
+  splitExtra(d).forEach(x => br += R(x.label, (x.value < 0 ? '− ' : '+ ') + F(Math.abs(x.value)) + ' ج',
     x.value < 0 ? 'minus' : 'plus'));
   if (d.pushAuto) br += R('عمولة البوشينج', (d.pushAuto < 0 ? '− ' : '+ ') + F(Math.abs(d.pushAuto)) + ' ج',
     d.pushAuto < 0 ? 'minus' : 'plus');
@@ -3202,7 +3214,7 @@ window.drill = uid => {
   if (+r.carried) br += R('ساعات مرحّلة', HN(r.carried) + ' ساعة');
   br += R('معدل الساعة', F(r.hourly) + ' ج');
   br += R('أجر الساعات', F(r.wage) + ' ج', 'plus');
-  (r.extra || []).forEach(x => br += R(x.label, (x.value < 0 ? '− ' : '+ ') + F(Math.abs(x.value)) + ' ج',
+  splitExtra(r).forEach(x => br += R(x.label, (x.value < 0 ? '− ' : '+ ') + F(Math.abs(x.value)) + ' ج',
     x.value < 0 ? 'minus' : 'plus'));
   if (+r.pushAuto) br += R('عمولة البوشينج', '+ ' + F(r.pushAuto) + ' ج', 'plus');
   { const sg = socialPaid(r.socialN) * SOCIAL_ORDER.each;
