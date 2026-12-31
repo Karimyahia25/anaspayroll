@@ -305,7 +305,7 @@ function kpis() {
     <div style="border-color:#1B7F3B"><div class="l">اشتروا بعد التواصل (7 أيام)</div><div class="v">${N(wk.won.length)}</div><div class="l">${M(wk.rev)}</div></div>`;
   $('#cmeta', ROOT).textContent = `آخر تحديث من السيرفر: ${META.at || '—'} · الأرقام على مشتريات لحد ${D(META.ref)}`;
 }
-const campBtns = () => `<button class="${ST.tab === 'baby' ? 'on' : ''}" data-tab="baby">🍼 حفاضات ولبن</button><button class="${ST.tab === 'soc' ? 'on' : ''}" data-tab="soc">📣 عملاء السوشيال</button><button class="${ST.tab === 'vit' ? 'on' : ''}" data-tab="vit">💊 فيتامينات</button><button class="${ST.tab === 'ivz' ? 'on' : ''}" data-tab="ivz">🎁 عرض الإيفرزين</button><button class="${ST.tab === 'top' ? 'on' : ''}" data-tab="top">⭐ أهم 70 عميل</button><button class="${ST.tab === 'price' ? 'on' : ''}" data-tab="price">💰 أسعار اتغيرت${PR.rows ? `<span class="n">${priceRows().length}</span>` : ''}</button>`;
+const campBtns = () => `<button class="${ST.tab === 'baby' ? 'on' : ''}" data-tab="baby">🍼 حفاضات ولبن</button><button class="${ST.tab === 'soc' ? 'on' : ''}" data-tab="soc">📣 عملاء السوشيال</button><button class="${ST.tab === 'vit' ? 'on' : ''}" data-tab="vit">💊 فيتامينات</button><button class="${ST.tab === 'ivz' ? 'on' : ''}" data-tab="ivz">🎁 عرض الإيفرزين</button><button class="${ST.tab === 'top' ? 'on' : ''}" data-tab="top">⭐ أهم 100 عميل</button><button class="${ST.tab === 'price' ? 'on' : ''}" data-tab="price">💰 أسعار اتغيرت${PR.rows ? `<span class="n">${priceRows().length}</span>` : ''}</button>`;
 const todayBtn = () => `<button class="${ST.tab === 'today' ? 'on' : ''}" data-tab="today">🎯 هدف اليوم<span class="n">${todayDone()}${ROLE === 'emp' ? '/' + DAILY_TARGET : ''}</span></button>`;
 function bar() {
   const cnt = s => CARDS.filter(c => c.status === s && !(ST.hideDone && contactedRecently(c)) && !(ROLE === 'emp' && owner(c.id))).length;
@@ -1220,7 +1220,7 @@ function ivzView() {
 }
 
 /* ---------- ⭐ أهم 70 عميل (28/12، طلبه): السيرفر بيرتّبهم بصافي مشتريات آخر سنة واللي اشتروا خلال 40 يوم (crm/top) ---------- */
-let TOP = null, TP = { q: '', shown: 70, kind: 'new' };
+let TOP = null, TP = { q: '', shown: 100, kind: 'new' };
 const TOP_OFFER_END = '2027-01-01';   // (28/12) الرسالة معتمدة منه بالنص؛ بعد الجمعة 1/1 سطور العرض بتختفي لوحدها
 const topMsg = name => `أهلاً ${greetA(name)} 🌿\nمعاك صيدلية أنس نحيلة\n\nحضرتك مش مجرد عميل، إنت صاحب مكان 🤍\nوثقتك فينا طول السنة شرف كبير لينا.\n\n${today() <= TOP_OFFER_END ? 'علشان كده عاملين لحضرتك حاجة مخصوصة:\n🎁 خصم يصل لـ 15% على كل مشترياتك لحد الجمعة 1/1\n🎟️ ومع أي طلب خلال المدة دي، اسم حضرتك يدخل سحب على فاوتشر مشتريات بـ 500 ج من الصيدلية\n\n' : ''}ابعتلنا طلبك، ونوصلك لحد باب بيتك 🛵\nكل سنة وحضرتك بخير ✨ وبصحة وسعاده`;
 const topImgUrl = new URL('../offer-top.png', import.meta.url).href;   // (28/12، طلبه) صورة العرض — wa.me مبيقبلش مرفقات، فبتتنسخ وتتلزق في الشات
@@ -1259,7 +1259,7 @@ function topView() {
       keep: [...(BYC[c] || [])].sort((a, b) => b[1].localeCompare(a[1])).slice(0, 4) };
   }).filter(r => !(/^\d+$/.test(r.name) && !r.ph.length)   // (28/12، طلبه) حساب رقمي من غير تليفون (13071) = مش عميل
     && !noInt(r.c) && !(TP.kind === 'new' && topSent(r.c)) && (!q || r.name.toLowerCase().includes(q) || r.ph.join(' ').includes(q)));
-  const html = `<p class="why"><b>⭐ أهم 70 عميل</b> — أعلى صافي مشتريات في آخر 12 شهر، بشرط يكون اشترى في آخر ${TOP.active} يوم (لحد ${D(TOP.ref)}). مرتبين من الأكبر. <b>العرض: أي موظف يبعت لأي عميل ما اتبعتلوش، وبعدها يدوس «💬 بعتنا واتس»</b> حتى لو عليه اسم زميل. <b>${N(rows.length)}</b> عميل.</p>
+  const html = `<p class="why"><b>⭐ أهم 100 عميل</b> — أعلى صافي مشتريات في آخر 12 شهر، بشرط يكون اشترى في آخر ${TOP.active} يوم (لحد ${D(TOP.ref)}). مرتبين من الأكبر. <b>العرض: أي موظف يبعت لأي عميل ما اتبعتلوش، وبعدها يدوس «💬 بعتنا واتس»</b> حتى لو عليه اسم زميل. <b>${N(rows.length)}</b> عميل.</p>
     <div class="ctl"><input type="search" id="tq" placeholder="اسم العميل أو التليفون" value="${esc(TP.q)}"></div>
     <div class="ctl chips">${[['new', 'لسه متبعتلوش'], ['', 'الكل']].map(([k, t]) => `<button class="chip ${TP.kind === k ? 'on' : ''}" data-kind="${k}">${t}</button>`).join('')}</div>
     <div id="clist">${rows.map(r => campCard({ ...r, v90: r.total }, 'top', [], topMsg(r.name))).join('') || '<div class="banner">مفيش عملاء بالبحث ده.</div>'}</div>`;
