@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-C</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-D</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -706,7 +706,7 @@ let SOCIAL_ORDER = { from: new Date(2026, 10, 1), each: 5, cut: 0 };   // (4/12)
 let SOCIAL_MARK = 'سوشيال';
 let RET_SHARED = new Set(['80']);   // (31/12، قراره) برا حافز السوشيال خالص (كريم 80): لا حافز ولا خصم، ومرتجعاته بتتوزع على الباقيين — من لوحة التحكم panel/pay.retShared
 const socialPaid = n => Math.round((+n || 0) * (1 - SOCIAL_ORDER.cut));
-/* (4/12، طلبه) الحافز على أول مرة العميل ياخد من الصيدلية بس — عمود «أول مرة للعميل» في ملف المبيعات (السيرفر بيحسبه). ملف قديم من غير العمود = زي الأول */
+/* (31/12، قراره) الحافز على كل أوردرات السوشيال، عميل جديد أو قديم (قاعدة «أول فاتورة للعميل بس» بتاعت 4/12 اتلغت). المرتجع بيتخصم من الكل. */
 /* (28/12، قراره) مرتجعات السوشيال بتتخصم من حافز الموظف اللي عمل فاتورة المرتجع: فاتورة مرتجع فيها صنف من أصناف الحملة (حفاضات MOLFIX · ألبان فئة MILK · LIMITLESS · IVERZINE · ROSES SHOWER) = أوردر واحد بيتشال من العدد المدفوع (5 ج) */
 const isSocialProd = (item, cat) => { const n = String(item == null ? '' : item).toUpperCase(); return /MOLFIX|LIMITLESS|IVERZINE|ROSES SHOWER/.test(n) || String(cat == null ? '' : cat).trim().toUpperCase() === 'MILK'; };
 /* (31/12) مرتجع سوشيال = فيه صنف من أصناف الحملة أو على اسم عميل «سوشيال» — أي بائع (حتى social أو من غير اسم: دول بيتوزعوا) */
@@ -724,7 +724,7 @@ function shareSocialReturns(rows, total){
   }
   rows.forEach(r => { r.socialBonus = Math.max(0, socialPaid(r.socialN) - (r.socialRet || 0)) * SOCIAL_ORDER.each; });
 }
-const isSocialOrder = x => !x.ret && x.first !== false && SOCIAL_ORDER.each > 0 && x.dt >= SOCIAL_ORDER.from && x.cust.includes(SOCIAL_MARK)
+const isSocialOrder = x => !x.ret && SOCIAL_ORDER.each > 0 && x.dt >= SOCIAL_ORDER.from && x.cust.includes(SOCIAL_MARK)
   && x.seller && x.seller.toLowerCase() !== 'social';
 function parseSales(wb, ps, pe, rates){
   const found = gridOf(wb, 'اسم البائع');
