@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2026-12-31-J</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-01-A</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -470,6 +470,12 @@ function splitExtra(r){
   const rest = Math.round((ex.filter(x => BONUS_GENERIC.includes(x.label)).reduce((a, x) => a + x.value, 0)
     - rows.reduce((a, x) => a + x.value, 0)) * 100) / 100;
   return ex.filter(x => !BONUS_GENERIC.includes(x.label)).concat(rows, Math.abs(rest) > 0.004 ? [{ label: 'مكافآت أخرى', value: rest }] : []);
+}
+/* (1/1/2027، طلبه) «خصم اكسبير» سطر لوحده في الكشف (صفر للي ماعليهوش) — من شيت الجزاءات، نوع «خصم اكسبير». */
+function splitPen(r){
+  const xp = Math.round((r.penalties || []).filter(x => /خصم اكسبير/.test(String(x.kind || '')))
+    .reduce((a, x) => a + (+x.amount || 0), 0) * 100) / 100;
+  return { xp, other: Math.round(((+r.adminPen || 0) - xp) * 100) / 100 };
 }
 const PAY_MAP = {};
 [['كود الموظف','code'],['اسم الموظف','name'],['سعر الساعة الشهري','rate'],['معدل الساعة الفعلي','hourly'],
@@ -1073,7 +1079,8 @@ async function renderEmp(){
     if (sg - (+d.socialAuto || 0) > 0) br += R(`مرتجعات سوشيال (${d.socialRet || 0} مرتجع × ${SOCIAL_ORDER.each} ج)`, '− ' + F(sg - (+d.socialAuto || 0)) + ' ج', 'minus'); }
   if (d.lateDed) br += R(`خصم التأخير (${(d.q||0)+(d.half||0)} مرة)`, '− ' + F(d.lateDed) + ' ج', 'minus');
   if (d.absPen) br += R(`جزاء غياب (${d.absDays||0} يوم)`, '− ' + F(d.absPen) + ' ج', 'minus');
-  if (d.adminPen) br += R('جزاءات إدارية', '− ' + F(d.adminPen) + ' ج', 'minus');
+  { const p = splitPen(d); br += R('خصم اكسبير', (p.xp ? '− ' : '') + F(p.xp) + ' ج', p.xp ? 'minus' : '');
+    if (p.other > 0.004) br += R('جزاءات إدارية', '− ' + F(p.other) + ' ج', 'minus'); }
   if (d.cashPen) br += R(`عجز/زيادة الخزنة فوق السماح (${d.cashN || 0} تقفيلة)`, '− ' + M2(d.cashPen) + ' ج', 'minus');
   if (d.adv) br += R('مسحوبات آجلة', '− ' + F(d.adv) + ' ج', 'minus');
   br += R('صافي المستحق', F(d.net) + ' ج', 'total');
@@ -3227,7 +3234,8 @@ window.drill = uid => {
     if (sg - (+r.socialAuto || 0) > 0) br += R(`مرتجعات سوشيال (${r.socialRet || 0} مرتجع × ${SOCIAL_ORDER.each} ج)`, '− ' + F(sg - (+r.socialAuto || 0)) + ' ج', 'minus'); }
   if (+r.lateDed) br += R(`خصم التأخير (${(r.q||0)+(r.half||0)} مرة)`, '− ' + F(r.lateDed) + ' ج', 'minus');
   if (+r.absPen) br += R(`جزاء غياب (${r.absDays||0} يوم)`, '− ' + F(r.absPen) + ' ج', 'minus');
-  if (+r.adminPen) br += R('جزاءات إدارية', '− ' + F(r.adminPen) + ' ج', 'minus');
+  { const p = splitPen(r); br += R('خصم اكسبير', (p.xp ? '− ' : '') + F(p.xp) + ' ج', p.xp ? 'minus' : '');
+    if (p.other > 0.004) br += R('جزاءات إدارية', '− ' + F(p.other) + ' ج', 'minus'); }
   if (+r.adv) br += R('مسحوبات آجلة', '− ' + F(r.adv) + ' ج', 'minus');
   br += R('صافي المستحق', F(r.net) + ' ج', 'total');
 
