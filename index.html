@@ -305,7 +305,9 @@ th{background:color-mix(in srgb,var(--paper) 70%,var(--card));color:var(--muted)
   #emp:not(.hide),#adm:not(.hide){display:grid;grid-template-columns:232px minmax(0,1fr);column-gap:22px;align-items:start}
   #emp>*,#adm>*{grid-column:2}
   #emp>.tabs,#adm>.tabs{grid-column:1;grid-row:1/span 30;position:sticky;top:20px;flex-direction:column;
-    overflow:visible;background:var(--navy);border-radius:22px;padding:18px 12px;gap:4px;margin:0;
+    background:var(--navy);border-radius:22px;padding:18px 12px;gap:4px;margin:0;
+    /* (1/1/2027) القايمة أطول من الشاشة كانت بتستنى الصفحة تخلص علشان آخرها يظهر — بقت بطول الشاشة ولها سكرول لوحدها */
+    max-height:calc(100vh - 40px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent;
     box-shadow:0 24px 40px -26px rgba(15,27,45,.8)}
   #emp>.tabs::before,#adm>.tabs::before{content:"نحيلة · المرتبات";color:#fff;font-weight:700;font-size:15px;
     padding:6px 12px 14px;font-family:"Noto Kufi Arabic",Alexandria,sans-serif}
@@ -313,6 +315,8 @@ th{background:color-mix(in srgb,var(--paper) 70%,var(--card));color:var(--muted)
     text-align:start;padding:12px 14px}
   .tabs button:hover{background:rgba(255,255,255,.08);color:#fff}
   .tabs button.on,.tabs button.on:hover{background:linear-gradient(135deg,#0B8577,#2DD4BF);color:#04201B;transform:none;font-weight:700}
+  #emp>.tabs::-webkit-scrollbar,#adm>.tabs::-webkit-scrollbar{display:block;width:6px}
+  @media (max-height:860px){ #emp>.tabs button,#adm>.tabs button{padding:7px 14px} #emp>.tabs,#adm>.tabs{gap:2px;padding:12px 10px} }
 }
 /* (9/11) جهاز الكاشير: التبويبات الأربعة فوق جنب بعض (مش قايمة جانبية) */
 #emp.stn:not(.hide){display:block}
@@ -409,7 +413,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-01-B</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-01-C</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
