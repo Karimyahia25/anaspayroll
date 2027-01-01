@@ -413,7 +413,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-01-C</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-01-D</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -3136,30 +3136,66 @@ window.archivePeriod = async (pid, on) => {
 /* (1/1/2027، طلبه) «قبض المرتبات»: كل موظف ماعدا الدليفري الأسبوعي — اسمه وصافي مرتبه وعلامة «قبض».
    بيتحفظ في payslips/<الفترة>/private/_paid (الأدمن يكتب، صاحب الصيدلية يشوف) — مفيش قواعد جديدة. */
 const payees = rows => rows.filter(r => inTotals(r) && !NET_OUT.has(String(r.code)));
+/* «اتقبض» = المبلغ اللي استلمه فعلاً (ينفع على دفعات) · الباقي = صافي المرتب − اتقبض · ✓ = قبض كله. */
+const paidAmt = r => +(((DASH.paid || {})[String(r.code)] || {}).amt) || 0;
+const leftAmt = r => { const v = (+r.net || 0) - paidAmt(r); return Math.abs(v) < 1 ? 0 : v; };
+function paidSum(){
+  const L = payees(DASH.rows), sum = f => L.reduce((s,r) => s + f(r), 0);
+  return `الإجمالي <b>${F(sum(r => +r.net || 0))} ج</b> · اتقبض <b>${F(sum(paidAmt))} ج</b> · الباقي <b>${F(sum(leftAmt))} ج</b> · خلّص ${L.filter(r => leftAmt(r) <= 0).length} من ${L.length}`;
+}
+const leftHtml = r => { const v = leftAmt(r);
+  return v < 0 ? `<b style="color:var(--red)">زيادة ${F(-v)}</b>` : `<b${v ? '' : ' style="color:var(--green)"'}>${F(v)}</b>`; };
 function paidBox(){
-  const L = payees(DASH.rows), P = DASH.paid || {}, isAd = ROLE === 'admin';
+  const L = payees(DASH.rows), isAd = ROLE === 'admin';
   if (!L.length) return '';
-  const got = L.filter(r => P[String(r.code)]);
-  const sum = a => a.reduce((s,r) => s + (+r.net || 0), 0);
+  const td = 'padding:7px 2px;white-space:normal';
   return `<h2 style="margin-top:22px">قبض المرتبات</h2>
-    <p class="sub">قبض <b>${got.length}</b> من ${L.length} · اتدفع <b>${F(sum(got))} ج</b> · فاضل <b>${F(sum(L) - sum(got))} ج</b></p>
-    <div class="scroll"><table style="min-width:0;width:100%"><tr><th>الاسم</th><th>المرتب</th><th>قبض</th></tr>
-    ${L.map(r => { const x = P[String(r.code)];
-      const diff = x && Math.abs((+x.amt || 0) - (+r.net || 0)) >= 1;
-      return `<tr><td>${esc(r.name)}</td><td class="num"><b>${F(r.net)}</b>${diff ? `<div class="sub" style="color:var(--red);white-space:normal">اتعلّم «قبض» على ${F(x.amt)}</div>` : ''}</td>
-        <td style="text-align:center"><input type="checkbox" style="width:26px;height:26px;margin:0" aria-label="قبض ${esc(r.name)}" ${x ? 'checked' : ''} ${isAd ? `onchange="togglePaid('${esc(r.code)}', this)"` : 'disabled'}>${x && x.at ? `<div class="sub" style="font-size:.75em;margin:0">${new Date(x.at).toLocaleDateString('ar-EG', { day:'numeric', month:'numeric' })}</div>` : ''}</td></tr>`; }).join('')}
+    <p class="sub" id="paidSum">${paidSum()}</p>
+    <div class="scroll"><table style="min-width:0;width:100%;font-size:12px">
+    <tr><th style="${td}">الاسم</th><th style="${td}">إجمالي المرتب</th><th style="${td}">اتقبض</th><th style="${td}">الباقي</th><th style="${td}">✓</th></tr>
+    ${L.map(r => { const c = esc(r.code);
+      return `<tr><td style="${td}">${esc(r.name)}</td><td class="num" style="${td}">${F(r.net)}</td>
+        <td style="${td}">${isAd
+          ? `<input id="pamt_${c}" type="text" inputmode="decimal" aria-label="اتقبض ${esc(r.name)}" value="${paidAmt(r) ? Math.round(paidAmt(r)) : ''}" placeholder="0" onchange="typePaid('${c}', this)" style="width:58px;margin:0;padding:6px 2px;text-align:center;font-size:13px">`
+          : F(paidAmt(r))}</td>
+        <td class="num" style="${td}" id="pleft_${c}">${leftHtml(r)}</td>
+        <td style="${td};text-align:center"><input id="pchk_${c}" type="checkbox" style="width:22px;height:22px;margin:0" aria-label="قبض كله ${esc(r.name)}" ${leftAmt(r) <= 0 ? 'checked' : ''} ${isAd ? `onchange="togglePaid('${c}', this)"` : 'disabled'}></td></tr>`; }).join('')}
     </table></div>`;
 }
-window.togglePaid = async (code, el) => {
-  const pid = DASH.paidPid, r = DASH.rows.find(x => String(x.code) === String(code));
-  if (!pid || !r) return;
-  const val = el.checked ? { at: Date.now(), amt: Math.round((+r.net || 0) * 100) / 100 } : null;
-  if (!val && !confirm('تشيل علامة القبض من ' + r.name + '؟')) { el.checked = true; return; }
-  el.disabled = true;
-  try {
-    await setDoc(doc(db, 'payslips', pid, 'private', '_paid'), { paid: { [String(code)]: val } }, { merge: true });
-    if (DASH.paidPid === pid) { DASH.paid = { ...DASH.paid, [String(code)]: val }; $('paidBox').innerHTML = paidBox(); }
-  } catch (e) { el.checked = !el.checked; el.disabled = false; alert('ما اتحفظش: ' + (e.code || e.message)); }
+/* بنحدّث السطر بس (مش الجدول كله) علشان الكتابة في خانة تانية متتقطعش وإنت بتكتب. */
+function paidRow(r){
+  const c = String(r.code);
+  $('pleft_' + c).innerHTML = leftHtml(r);
+  $('pchk_' + c).checked = leftAmt(r) <= 0;
+  $('pamt_' + c).value = paidAmt(r) ? Math.round(paidAmt(r)) : '';
+  $('paidSum').innerHTML = paidSum();
+}
+async function savePaid(r, amt){
+  const pid = DASH.paidPid, c = String(r.code);
+  const val = amt > 0 ? { at: Date.now(), amt: Math.round(amt * 100) / 100 } : null;
+  const old = (DASH.paid || {})[c] || null;
+  DASH.paid = { ...DASH.paid, [c]: val };
+  paidRow(r);
+  try { await setDoc(doc(db, 'payslips', pid, 'private', '_paid'), { paid: { [c]: val } }, { merge: true }); }
+  catch (e) {
+    if (DASH.paidPid === pid) { DASH.paid = { ...DASH.paid, [c]: old }; paidRow(r); }
+    alert('ما اتحفظش (' + r.name + '): ' + (e.code || e.message));
+  }
+}
+const paidOf = code => DASH.paidPid && DASH.rows.find(x => String(x.code) === String(code));
+window.togglePaid = (code, el) => {
+  const r = paidOf(code); if (!r) return;
+  if (el.checked) return savePaid(r, +r.net || 0);
+  if (paidAmt(r) && !confirm('تصفّر اللي قبضه ' + r.name + '؟')) { el.checked = true; return; }
+  return savePaid(r, 0);
+};
+window.typePaid = (code, el) => {
+  const r = paidOf(code); if (!r) return;
+  const s = el.value.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬\s]/g, '').replace('٫', '.');
+  const v = s === '' ? 0 : Number(s);
+  if (!isFinite(v) || v < 0) { alert('اكتب رقم صحيح'); paidRow(r); return; }
+  if (v > (+r.net || 0) + 1 && !confirm('المبلغ أكبر من مرتب ' + r.name + '. تسجله؟')) { paidRow(r); return; }
+  return savePaid(r, v);
 };
 
 function payPanel(rows){
