@@ -409,7 +409,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-01-A</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-01-B</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -3099,9 +3099,11 @@ async function loadPeriod(pid){
   try { [emp, prv] = await Promise.all([getDocs(collection(db, 'payslips', pid, 'employees')), getDocs(collection(db, 'payslips', pid, 'private'))]); } catch (e) { emp = prv = null; }
   if (emp && prv) {
     const E = new Map(), H = new Map(); emp.forEach(d => E.set(d.id, d.data())); prv.forEach(d => H.set(d.id, d.data()));
+    DASH.paid = (H.get('_paid') || {}).paid || {};
     for (const s of DASH.staff) { if (E.has(s.uid)) rows.push(E.get(s.uid)); else if (H.has(s.uid)) rows.push({ ...H.get(s.uid), hidden: true }); }
     prv.forEach(d => { if (d.id.startsWith('nouser_')) rows.push({ ...d.data(), hidden: true }); });
   } else {
+    DASH.paid = {};
     for (const s of DASH.staff){
       try { const d = await getDoc(doc(db, 'payslips', pid, 'employees', s.uid));
         if (d.exists()) { rows.push(d.data()); continue; } } catch(e){}
@@ -3109,10 +3111,12 @@ async function loadPeriod(pid){
         if (h.exists()) rows.push({ ...h.data(), hidden: true }); } catch(e){}
     }
     try { (await getDocs(collection(db, 'payslips', pid, 'private'))).forEach(d => {
+        if (d.id === '_paid') DASH.paid = d.data().paid || {};
         if (d.id.startsWith('nouser_')) rows.push({ ...d.data(), hidden: true }); }); } catch(e){}
   }
   rows.sort((a,b) => (+a.code||0) - (+b.code||0));
   DASH.rows = rows;
+  DASH.paidPid = pid;
   $('ap0').innerHTML = payPanel(rows);
   $('ap4').innerHTML = salesPanel(rows, P);
 }
@@ -3123,6 +3127,35 @@ window.archivePeriod = async (pid, on) => {
   try { await updateDoc(doc(db, 'periods', pid), { archived: on, archivedAt: serverTimestamp() });
     DASH.period = pid; await loadDash(true); }
   catch (e) { alert('مشكلة: ' + (e.code || e.message)); }
+};
+
+/* (1/1/2027، طلبه) «قبض المرتبات»: كل موظف ماعدا الدليفري الأسبوعي — اسمه وصافي مرتبه وعلامة «قبض».
+   بيتحفظ في payslips/<الفترة>/private/_paid (الأدمن يكتب، صاحب الصيدلية يشوف) — مفيش قواعد جديدة. */
+const payees = rows => rows.filter(r => inTotals(r) && !NET_OUT.has(String(r.code)));
+function paidBox(){
+  const L = payees(DASH.rows), P = DASH.paid || {}, isAd = ROLE === 'admin';
+  if (!L.length) return '';
+  const got = L.filter(r => P[String(r.code)]);
+  const sum = a => a.reduce((s,r) => s + (+r.net || 0), 0);
+  return `<h2 style="margin-top:22px">قبض المرتبات</h2>
+    <p class="sub">قبض <b>${got.length}</b> من ${L.length} · اتدفع <b>${F(sum(got))} ج</b> · فاضل <b>${F(sum(L) - sum(got))} ج</b></p>
+    <div class="scroll"><table style="min-width:0;width:100%"><tr><th>الاسم</th><th>المرتب</th><th>قبض</th></tr>
+    ${L.map(r => { const x = P[String(r.code)];
+      const diff = x && Math.abs((+x.amt || 0) - (+r.net || 0)) >= 1;
+      return `<tr><td>${esc(r.name)}</td><td class="num"><b>${F(r.net)}</b>${diff ? `<div class="sub" style="color:var(--red);white-space:normal">اتعلّم «قبض» على ${F(x.amt)}</div>` : ''}</td>
+        <td style="text-align:center"><input type="checkbox" style="width:26px;height:26px;margin:0" aria-label="قبض ${esc(r.name)}" ${x ? 'checked' : ''} ${isAd ? `onchange="togglePaid('${esc(r.code)}', this)"` : 'disabled'}>${x && x.at ? `<div class="sub" style="font-size:.75em;margin:0">${new Date(x.at).toLocaleDateString('ar-EG', { day:'numeric', month:'numeric' })}</div>` : ''}</td></tr>`; }).join('')}
+    </table></div>`;
+}
+window.togglePaid = async (code, el) => {
+  const pid = DASH.paidPid, r = DASH.rows.find(x => String(x.code) === String(code));
+  if (!pid || !r) return;
+  const val = el.checked ? { at: Date.now(), amt: Math.round((+r.net || 0) * 100) / 100 } : null;
+  if (!val && !confirm('تشيل علامة القبض من ' + r.name + '؟')) { el.checked = true; return; }
+  el.disabled = true;
+  try {
+    await setDoc(doc(db, 'payslips', pid, 'private', '_paid'), { paid: { [String(code)]: val } }, { merge: true });
+    if (DASH.paidPid === pid) { DASH.paid = { ...DASH.paid, [String(code)]: val }; $('paidBox').innerHTML = paidBox(); }
+  } catch (e) { el.checked = !el.checked; el.disabled = false; alert('ما اتحفظش: ' + (e.code || e.message)); }
 };
 
 function payPanel(rows){
@@ -3164,6 +3197,7 @@ function payPanel(rows){
     <div id="tileBox"></div>
     ${weekly.length ? `<div class="note" style="margin-top:10px;padding-top:0;border:0">الإجماليات من غير ${weekly.map(r => esc(r.name)).join('، ')} (بيقبض أسبوعي) — ظاهر في الجدول تحت بس.</div>` : ''}
     ${commBanner}
+    <div id="paidBox">${paidBox()}</div>
     <h2 style="margin-top:22px">الكشوف بالتفصيل</h2>
     <div class="scroll"><table>
       <tr><th>الكود</th><th>الاسم</th><th>الأساسي</th><th>ساعات</th><th>أجر</th><th>عدد التأخيرات</th>
@@ -3601,7 +3635,7 @@ window.publish = async () => {
   const keep = new Set(P.people.map(p => map[String(p.code).trim()]).filter(Boolean));
   for (const sub of ['employees', 'private']){
     try { (await getDocs(collection(db, 'payslips', P.period, sub))).forEach(d => {
-      if (!keep.has(d.id)) deleteDoc(d.ref).catch(() => {}); }); } catch(e){}
+      if (!keep.has(d.id) && d.id !== '_paid') deleteDoc(d.ref).catch(() => {}); }); } catch(e){}
   }
 
   try {
