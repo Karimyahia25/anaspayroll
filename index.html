@@ -404,6 +404,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
   <input id="p" type="password" autocomplete="off">
   <button class="full" onclick="doLogin()">دخول</button>
   <div class="err" id="loginErr"></div>
+    <p id="waLink" class="hide" style="text-align:center;margin-top:12px"><a href="wa/index.html">💬 افتح ردود واتساب</a></p>
 </div>
 
 <div id="emp" class="hide"></div>
@@ -413,7 +414,7 @@ button:not(.ghost):not(.secH):not(.tabs button):hover{filter:brightness(1.08);tr
 <div id="delivery" class="hide"></div>
 <div id="driverapp" class="hide"></div>
 
-<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-02-A</b></div>
+<div class="foot">صيدلية أنس نحيلة — نظام المرتبات · نسخة <b>V-2027-01-02-B</b></div>
 </div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -979,7 +980,7 @@ onAuthStateChanged(auth, async user => {
   if (ROLE === 'admin' || ROLE === 'viewer') { $('adm').classList.remove('hide'); renderAdmin(); applyFeatures(); }
   else if (ROLE === 'cashier') { $('emp').classList.remove('hide'); await renderStation(); applyFeatures(); }
   // (12/11، طلبه) حسابات buyer و crm و delivery اتلغت — الكاشير فيه التبويبات الأربعة (التقفيل · الدليفري · الطلبية · متابعة العملاء)
-  else if (ROLE === 'retired' && window.__crmDev) { location.replace('wa/index.html'); }   // (11/12) crm بيشتغل في تطبيق ردود واتساب؛ الـ signOut هنا كان بيطلّع التطبيق ده بره (نفس الجلسة بين التابات)
+  else if (ROLE === 'retired' && window.__crmDev) { $('waLink').classList.remove('hide'); try { sessionStorage.setItem('loginMsg', 'الجهاز ده كان داخل بحساب crm (ده لردود واتساب بس). ادخل بحساب cashier أو admin، أو افتح ردود واتساب من اللينك.'); } catch(e){} signOut(auth); }   // (2/1/2027) بدل التحويل الإجباري اللي كان بيحبس الجهاز؛ تطبيق wa له جلسة دخول لوحده فمبيطلعش
   else if (ROLE === 'retired') { try { sessionStorage.setItem('loginMsg', 'الحساب ده اتلغى. ادخل بحساب الكاشير (cashier) — فيه التقفيل والدليفري والطلبية ومتابعة العملاء.'); } catch(e){} signOut(auth); }
   else if (ROLE === 'driver') { renderDriverApp(DRV_ACCT); }
   else { $('emp').classList.remove('hide'); await renderEmp(); applyFeatures(); }
